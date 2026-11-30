@@ -417,6 +417,12 @@ struct TodayView: View {
                 .foregroundStyle(Theme.muted)
                 .lineLimit(2, reservesSpace: false)
                 .fixedSize(horizontal: false, vertical: true)
+            if status.best > status.streak {
+                Text("Best: \(status.best) weeks")
+                    .scaledFont(13, weight: .semibold)
+                    .foregroundStyle(Theme.muted)
+                    .accessibilityIdentifier("bestStreak")
+            }
         }
         .card()
         .accessibilityElement(children: .combine)

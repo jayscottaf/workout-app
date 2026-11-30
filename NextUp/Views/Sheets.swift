@@ -153,6 +153,10 @@ struct SettingsView: View {
     @AppStorage(Units.key) private var unitRaw = WeightUnit.lb.rawValue
 
     @AppStorage("keptPairs") private var keptPairs = ""
+    @AppStorage(CoachSetting.enabledKey) private var coachEnabled = false
+    @AppStorage(CoachSetting.timeKey) private var coachMinute = CoachSetting.defaultTime
+    @State private var coachBlocked = false
+    @Query(sort: \Workout.startedAt, order: .reverse) private var workouts: [Workout]
 
     var body: some View {
         NavigationStack {
@@ -186,6 +190,8 @@ struct SettingsView: View {
                          ? "Automatic: 2:00 after big lifts like presses and squats, 1:15 after smaller ones, 1:00 in the 20 minute version."
                          : "Every rest countdown starts at \(RestSetting.label(restSeconds)). You can still add 15 seconds, or tap Start set to end it early.")
                 }
+
+                coachSection
 
                 Section {
                     Picker("Weights in", selection: Binding(
@@ -266,6 +272,53 @@ struct SettingsView: View {
 }
 
 extension SettingsView {
+    @ViewBuilder
+    var coachSection: some View {
+        Section {
+            Toggle("Coach nudges", isOn: Binding(
+                get: { coachEnabled },
+                set: { on in
+                    guard on else {
+                        CoachNotifications.shared.setEnabled(false)
+                        return
+                    }
+                    Task {
+                        let allowed = await CoachNotifications.shared.requestPermission()
+                        coachBlocked = !allowed
+                        CoachNotifications.shared.setEnabled(allowed)
+                        refreshCoach()
+                    }
+                }))
+                .accessibilityIdentifier("coachNudges")
+            if coachEnabled {
+                DatePicker("Time", selection: Binding(
+                    get: { Calendar.current.date(bySettingHour: coachMinute / 60, minute: coachMinute % 60, second: 0, of: Date()) ?? Date() },
+                    set: { date in
+                        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+                        coachMinute = (parts.hour ?? 17) * 60 + (parts.minute ?? 30)
+                        refreshCoach()
+                    }), displayedComponents: .hourAndMinute)
+                Button("Send a sample now") {
+                    CoachNotifications.shared.sendSample(workouts: workouts, cardioDates: health.cardio.map(\.date))
+                }
+                .accessibilityIdentifier("coachSample")
+            }
+            if coachBlocked {
+                Text("Notifications are turned off for Next Up. Turn them on in the iPhone Settings app under Notifications, then try again.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("Coach")
+        } footer: {
+            Text("A short, encouraging note when you've gone a day or so longer than usual without training: a record to beat, how last time went, your streak, or a quick pep talk. At most one a day, at the time you pick. If a few go by without a workout, they space out and then stop until you train again. Everything stays on this iPhone.")
+        }
+    }
+
+    private func refreshCoach() {
+        CoachNotifications.shared.refresh(workouts: workouts, cardioDates: health.cardio.map(\.date))
+    }
+
     /// The published privacy policy (a Google Site; the text is in docs/privacy.md). Also goes in App Store Connect.
     static let privacyPolicyURL = URL(string: "https://sites.google.com/view/next-up-privacy-policy")!
 

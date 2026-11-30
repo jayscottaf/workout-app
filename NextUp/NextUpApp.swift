@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UserNotifications
 
 @main
 struct NextUpApp: App {
@@ -51,6 +52,8 @@ struct NextUpApp: App {
         if NextUpApp.databaseProblem == nil {
             WatchLink.shared.activate(container: container, health: health)
         }
+        // Coach nudges: notes when one is opened, and keeps notifications quiet while the app is open.
+        UNUserNotificationCenter.current().delegate = CoachNotifications.shared
         // A countdown started, lengthened or skipped on the phone shows on the Watch too.
         RestTimer.shared.onChange = { WatchLink.shared.push() }
     }
@@ -118,13 +121,24 @@ struct RootView: View {
             if let id, session?.id == id { session = nil }
         }
         .onChange(of: watchSignature, initial: true) { _, _ in WatchLink.shared.push() }
+        // A workout started or finished, or new cardio from Apple Health: work out the coach nudges again.
+        .onChange(of: coachSignature) { _, _ in refreshCoach() }
         .task { await health.refresh() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 Task { await health.refresh() }
                 WatchLink.shared.push()
             }
+            if phase == .active || phase == .background { refreshCoach() }
         }
+    }
+
+    private var coachSignature: String {
+        "\(workouts.count)-\(workouts.first?.startedAt.timeIntervalSince1970 ?? 0)-\(workouts.first?.endedAt != nil)-\(health.cardio.count)"
+    }
+
+    private func refreshCoach() {
+        CoachNotifications.shared.refresh(workouts: workouts, cardioDates: health.cardio.map(\.date))
     }
 
     /// Changes whenever something the Watch shows has changed.

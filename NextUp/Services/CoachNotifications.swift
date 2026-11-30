@@ -1,0 +1,167 @@
+import Foundation
+import UserNotifications
+
+/// Settings for coach nudges. Off until you turn them on.
+enum CoachSetting {
+    static let enabledKey = "coachEnabled"
+    /// The time nudges arrive, in minutes after midnight. 5:30 PM unless changed.
+    static let timeKey = "coachMinuteOfDay"
+    static let defaultTime = 17 * 60 + 30
+
+    // Bookkeeping, not shown in Settings.
+    static let enabledAtKey = "coachEnabledAt"
+    static let anchorKey = "coachLastTrained"
+    static let gapKey = "coachUsualGap"
+    static let quietKey = "coachQuietLevel"
+    static let tappedKey = "coachTapped"
+    static let rotationKey = "coachRotation"
+
+    static let idPrefix = "coach-"
+    static let previewID = "coach-preview"
+
+    static var minuteOfDay: Int {
+        UserDefaults.standard.object(forKey: timeKey) as? Int ?? defaultTime
+    }
+}
+
+/// Schedules coach nudges on this iPhone. Nothing leaves the phone.
+///
+/// Each time the app opens, goes to the background or a workout ends, the nudges for the current break
+/// are worked out again from your history and the pending ones replaced, so a workout always cancels them.
+@MainActor
+final class CoachNotifications: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = CoachNotifications()
+
+    private let defaults = UserDefaults.standard
+    /// UI tests and screenshots never schedule anything.
+    private let isDemo = ProcessInfo.processInfo.arguments.contains("-demoData")
+    private var pendingIDs: [String] { Coach.ladder.indices.map { "\(CoachSetting.idPrefix)\($0)" } }
+
+    var enabled: Bool { defaults.bool(forKey: CoachSetting.enabledKey) }
+
+    /// Shows Apple's permission prompt the first time. Returns whether notifications are allowed.
+    func requestPermission() async -> Bool {
+        let center = UNUserNotificationCenter.current()
+        let status = await center.notificationSettings().authorizationStatus
+        if status == .notDetermined {
+            return (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
+        }
+        return status == .authorized || status == .provisional
+    }
+
+    func setEnabled(_ on: Bool) {
+        defaults.set(on, forKey: CoachSetting.enabledKey)
+        if on {
+            defaults.set(Date().timeIntervalSince1970, forKey: CoachSetting.enabledAtKey)
+        } else {
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: pendingIDs)
+        }
+    }
+
+    /// Works out this break's nudges again and replaces the pending ones.
+    /// `workouts` includes one in progress (it counts as training today); `cardioDates` come from Apple Health.
+    func refresh(workouts: [Workout], cardioDates: [Date], now: Date = Date()) {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: pendingIDs)
+        guard enabled, !isDemo else { return }
+
+        let trainingDates = workouts.map(\.startedAt) + cardioDates.filter { $0 <= now }
+        guard let lastTrained = trainingDates.max() else { return }
+        let minute = CoachSetting.minuteOfDay
+        var quiet = defaults.integer(forKey: CoachSetting.quietKey)
+
+        // You trained since the last check: the previous break is over. Learn from how its nudges went.
+        let anchor = defaults.double(forKey: CoachSetting.anchorKey)
+        if lastTrained.timeIntervalSince1970 > anchor + 1 {
+            if anchor > 0 {
+                let enabledAt = Date(timeIntervalSince1970: defaults.double(forKey: CoachSetting.enabledAtKey))
+                let sent = Coach.nudges(lastTrained: Date(timeIntervalSince1970: anchor),
+                                        usualGap: defaults.integer(forKey: CoachSetting.gapKey),
+                                        quietLevel: quiet, minuteOfDay: minute)
+                    .map(\.date).filter { $0 > enabledAt && $0 <= lastTrained }
+                quiet = Coach.quietLevel(current: quiet, sent: sent, tapped: defaults.bool(forKey: CoachSetting.tappedKey),
+                                         returnedAt: lastTrained)
+                defaults.set(quiet, forKey: CoachSetting.quietKey)
+                if !sent.isEmpty { defaults.set(defaults.integer(forKey: CoachSetting.rotationKey) + 1, forKey: CoachSetting.rotationKey) }
+            }
+            defaults.set(false, forKey: CoachSetting.tappedKey)
+            defaults.set(lastTrained.timeIntervalSince1970, forKey: CoachSetting.anchorKey)
+            defaults.set(Coach.usualGap(trainingDays: trainingDates), forKey: CoachSetting.gapKey)
+        }
+
+        let gap = defaults.integer(forKey: CoachSetting.gapKey)
+        let upcoming = Coach.nudges(lastTrained: lastTrained, usualGap: gap, quietLevel: quiet, minuteOfDay: minute)
+            .filter { $0.date > now }
+        guard !upcoming.isEmpty else { return }
+
+        let history = Store.history(workouts)
+        let nextDay = Rotation.nextDay(history: history)
+        let rotation = defaults.integer(forKey: CoachSetting.rotationKey)
+        let calendar = Calendar.current
+        let goalCardio = Self.goalCardio(cardioDates)
+        let goal = Self.weeklyGoal
+        Task {
+            let status = await center.notificationSettings().authorizationStatus
+            guard status == .authorized || status == .provisional else { return }
+            for nudge in upcoming {
+                let context = Coach.context(history: history, nextDay: nextDay, lastTrained: lastTrained, at: nudge.date,
+                                           cardioDates: goalCardio, weeklyGoal: goal)
+                let message = Coach.message(step: nudge.step, rotation: rotation, context: context)
+                let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: nudge.date)
+                let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
+                try? await center.add(UNNotificationRequest(identifier: "\(CoachSetting.idPrefix)\(nudge.step)",
+                                                            content: Self.content(message), trigger: trigger))
+            }
+        }
+    }
+
+    /// Sends one nudge in a few seconds so you can see what they look like. Each tap shows a different one.
+    func sendSample(workouts: [Workout], cardioDates: [Date]) {
+        let history = Store.history(workouts)
+        let nextDay = Rotation.nextDay(history: history)
+        let now = Date()
+        let lastTrained = (workouts.map(\.startedAt) + cardioDates).max() ?? now.addingTimeInterval(-3 * 86_400)
+        let context = Coach.context(history: history, nextDay: nextDay, lastTrained: lastTrained, at: now,
+                                   cardioDates: Self.goalCardio(cardioDates), weeklyGoal: Self.weeklyGoal)
+        let count = defaults.integer(forKey: "coachSampleCount")
+        defaults.set(count + 1, forKey: "coachSampleCount")
+        let message = Coach.message(step: count % 2 == 0 ? 0 : 1, rotation: count / 2, context: context)
+        let center = UNUserNotificationCenter.current()
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 2, repeats: false)
+        Task {
+            try? await center.add(UNNotificationRequest(identifier: CoachSetting.previewID, content: Self.content(message), trigger: trigger))
+        }
+    }
+
+    /// The weekly goal and which cardio counts toward it, the same as the streak on the Today screen.
+    private static var weeklyGoal: Int { UserDefaults.standard.object(forKey: "weeklyGoal") as? Int ?? 3 }
+    private static func goalCardio(_ dates: [Date]) -> [Date] {
+        (UserDefaults.standard.object(forKey: CardioSetting.key) as? Bool ?? true) ? dates : []
+    }
+
+    private static func content(_ message: Coach.Message) -> UNMutableNotificationContent {
+        let content = UNMutableNotificationContent()
+        content.title = message.title
+        content.body = message.body
+        content.sound = .default
+        content.threadIdentifier = "coach"
+        return content
+    }
+
+    // MARK: UNUserNotificationCenterDelegate
+
+    /// Opening a nudge counts as a reply, so the next ones don't back off.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            didReceive response: UNNotificationResponse) async {
+        let id = response.notification.request.identifier
+        if id.hasPrefix(CoachSetting.idPrefix), id != CoachSetting.previewID {
+            UserDefaults.standard.set(true, forKey: CoachSetting.tappedKey)
+        }
+    }
+
+    /// While the app is open nothing pops up (as before), except the sample you asked for in Settings.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        notification.request.identifier == CoachSetting.previewID ? [.banner, .sound] : []
+    }
+}

@@ -12,7 +12,7 @@ private func session(_ daysAgo: Double, _ weight: Double, _ reps: [Int]) -> Sess
 
 private func suggest(_ sessions: [Session], increment: Double = 5, bodyweight: Bool = false, setCount: Int? = nil) -> Suggestion {
     Progression.suggest(sessions: sessions, range: 8...12, increment: increment, starterWeight: 30,
-                        bodyweight: bodyweight, setCount: setCount)
+                        bodyweight: bodyweight, setCount: setCount, now: now)
 }
 
 private func workout(_ daysAgo: Double, _ dayType: DayType?, gym: UUID? = nil, _ entries: [EntryRecord]) -> WorkoutRecord {
@@ -179,17 +179,17 @@ final class PlannerTests: XCTestCase {
         // Same machine: picks up where you left off.
         XCTAssertEqual(Planner.planExercise(pulldown, slotID: nil, gym: ironWorks, history: h, now: now).suggestion.targets[0].weight, 120)
         // Different gym's machine: no history, so start light.
-        let atHarbor = Planner.planExercise(pulldown, slotID: nil, gym: harbor, history: h)
+        let atHarbor = Planner.planExercise(pulldown, slotID: nil, gym: harbor, history: h, now: now)
         XCTAssertEqual(atHarbor.suggestion.kind, .firstTime)
         XCTAssertEqual(atHarbor.increment, 10)
         // Dumbbells: history follows you, increment comes from this gym's rack.
-        let curlAtHarbor = Planner.planExercise(curl, slotID: nil, gym: harbor, history: h)
+        let curlAtHarbor = Planner.planExercise(curl, slotID: nil, gym: harbor, history: h, now: now)
         XCTAssertEqual(curlAtHarbor.suggestion.targets[0].weight, 30)
         XCTAssertEqual(curlAtHarbor.increment, 2.5)
     }
 
     func testPlanOnlyUsesWhatTheGymHas() {
-        let plan = Planner.plan(day: .backBiceps, includeAbs: false, quick: false, gym: harbor, history: History([]))
+        let plan = Planner.plan(day: .backBiceps, includeAbs: false, quick: false, gym: harbor, history: History([]), now: now)
         XCTAssertFalse(plan.isEmpty)
         for item in plan { XCTAssertTrue(Planner.isAvailable(item.exercise, gym: harbor), item.exercise.name) }
         XCTAssertEqual(Set(plan.map(\.exercise.id)).count, plan.count, "no exercise twice")
@@ -198,16 +198,16 @@ final class PlannerTests: XCTestCase {
     }
 
     func testFullPlanHasSixExercisesAndAbsAddsThree() {
-        let full = Planner.plan(day: .chestTriceps, includeAbs: false, quick: false, gym: nil, history: History([]))
+        let full = Planner.plan(day: .chestTriceps, includeAbs: false, quick: false, gym: nil, history: History([]), now: now)
         XCTAssertEqual(full.map(\.exercise.id), DayType.chestTriceps.slots)
-        let withAbs = Planner.plan(day: .chestTriceps, includeAbs: true, quick: false, gym: nil, history: History([]))
+        let withAbs = Planner.plan(day: .chestTriceps, includeAbs: true, quick: false, gym: nil, history: History([]), now: now)
         XCTAssertEqual(withAbs.count, 9)
         XCTAssertEqual(withAbs.suffix(3).map(\.exercise.muscle), [.abs, .abs, .abs])
     }
 
     func testTwentyMinuteVersionFitsInTwentyMinutes() {
         for dayType in DayType.allCases {
-            let quick = Planner.plan(day: dayType, includeAbs: false, quick: true, gym: nil, history: History([]))
+            let quick = Planner.plan(day: dayType, includeAbs: false, quick: true, gym: nil, history: History([]), now: now)
             XCTAssertEqual(quick.count, 4)
             XCTAssertTrue(quick.allSatisfy { $0.suggestion.targets.count == 2 })
             XCTAssertEqual(Set(quick.map(\.exercise.muscle.group)), Set(dayType.groups), "covers both muscle groups")
@@ -227,9 +227,9 @@ final class PlannerTests: XCTestCase {
 
     func testASwapIsRememberedForThatGymOnly() {
         let h = History([workout(3, .backBiceps, gym: ironWorks.id, [entry("pullup", slot: "backBiceps.0", 0, [7, 6, 6])])])
-        let atIron = Planner.plan(day: .backBiceps, includeAbs: false, quick: false, gym: ironWorks, history: h)
+        let atIron = Planner.plan(day: .backBiceps, includeAbs: false, quick: false, gym: ironWorks, history: h, now: now)
         XCTAssertEqual(atIron.first?.exercise.id, "pullup")
-        let atHarbor = Planner.plan(day: .backBiceps, includeAbs: false, quick: false, gym: harbor, history: h)
+        let atHarbor = Planner.plan(day: .backBiceps, includeAbs: false, quick: false, gym: harbor, history: h, now: now)
         XCTAssertEqual(atHarbor.first?.exercise.id, "lat_pulldown")
     }
 
@@ -239,7 +239,7 @@ final class PlannerTests: XCTestCase {
             workout(2, .chestTriceps, [entry("db_bench", 60, [10]), entry("pushdown", 40, [12])]),
         ])
         let todaysPlan: Set<String> = ["db_ohp", "lateral_raise", "leg_press", "leg_curl", "leg_ext", "calf_raise_machine"]
-        let ideas = Planner.ideas(history: h, gym: ironWorks, plannedExerciseIDs: todaysPlan)
+        let ideas = Planner.ideas(history: h, gym: ironWorks, plannedExerciseIDs: todaysPlan, now: now)
         XCTAssertFalse(ideas.isEmpty)
         XCTAssertTrue(ideas.allSatisfy { Planner.isAvailable($0.exercise, gym: ironWorks) })
         XCTAssertFalse(ideas.contains { [.chest, .triceps, .delts, .quads].contains($0.muscle) }, "recent or planned muscles are not suggested")

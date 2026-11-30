@@ -49,7 +49,7 @@ final class WalkthroughTests: XCTestCase {
         app.buttons["logSet"].tap()
         XCTAssertTrue(app.staticTexts["REST"].waitForExistence(timeout: 5))
         shot("04-rest-timer")
-        app.buttons["Skip rest"].tap()
+        app.buttons["Start next set"].tap()
         app.buttons["logSet"].tap()
 
         // Finish early: summary explains the session in plain language.
@@ -150,7 +150,7 @@ final class WalkthroughTests: XCTestCase {
         app.buttons["logSet"].tap()
 
         // The gym now lists the new machine.
-        app.buttons["Skip rest"].tap()
+        app.buttons["Start next set"].tap()
         app.buttons["addMenu"].tap()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Equipment at'")).firstMatch.tap()
         // It is at the end of a long list.
@@ -281,7 +281,7 @@ final class WalkthroughTests: XCTestCase {
             app.buttons["startWorkout"].tap()
             XCTAssertTrue(app.buttons["logSet"].waitForExistence(timeout: 10))
             app.buttons["logSet"].tap()
-            app.buttons["Skip rest"].tap()
+            app.buttons["Start next set"].tap()
             app.buttons["finishWorkout"].tap()
             let confirm = app.buttons["Finish workout"]
             if confirm.waitForExistence(timeout: 3) { confirm.tap() }
@@ -345,7 +345,7 @@ final class WalkthroughTests: XCTestCase {
         shot("33-overlap-card")
 
         app.buttons["logSet"].tap()
-        app.buttons["Skip rest"].tap()
+        app.buttons["Start next set"].tap()
         app.buttons["finishWorkout"].tap()
         let confirm = app.buttons["Finish workout"]
         if confirm.waitForExistence(timeout: 3) { confirm.tap() }
@@ -417,11 +417,11 @@ final class WalkthroughTests: XCTestCase {
             app.buttons["logSet"].tap()
             XCTAssertTrue(app.staticTexts["REST"].waitForExistence(timeout: 5))
             shot("53-\(label)-rest")
-            app.buttons["Skip rest"].tap()
+            app.buttons["Start next set"].tap()
             // A few sets in: the current set should still be near the top.
             for _ in 0..<2 where app.buttons["logSet"].waitForExistence(timeout: 3) {
                 app.buttons["logSet"].tap()
-                if app.buttons["Skip rest"].waitForExistence(timeout: 3) { app.buttons["Skip rest"].tap() }
+                if app.buttons["Start next set"].waitForExistence(timeout: 3) { app.buttons["Start next set"].tap() }
             }
             sleep(1) // let the rest timer finish sliding away
             shot("54-\(label)-later-set")

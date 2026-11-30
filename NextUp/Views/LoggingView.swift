@@ -909,26 +909,23 @@ struct LoggingView: View {
 /// Bottom bar with the rest countdown.
 struct RestBar: View {
     @EnvironmentObject private var rest: RestTimer
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(spacing: 12) {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 0) {
-                    CapsLabel("Rest")
-                    Text(rest.text)
-                        .scaledFont(34, weight: .heavy, design: .rounded)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .fixedSize()
-                        .accessibilityLabel("\(rest.text) of rest left")
+            // At the largest text sizes the buttons go on their own line, so the bar never runs off screen.
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 10) {
+                    countdown
+                    HStack(spacing: 10) { buttons }
                 }
-                Spacer()
-                Button("+15 s") { rest.add(seconds: 15) }
-                    .buttonStyle(ChipButtonStyle(fill: Theme.line))
-                    .accessibilityLabel("Add 15 seconds of rest")
-                Button("Skip") { rest.stop() }
-                    .buttonStyle(ChipButtonStyle(fill: Theme.line))
-                    .accessibilityLabel("Skip rest")
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                HStack(spacing: 10) {
+                    countdown
+                    Spacer()
+                    buttons
+                }
             }
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
@@ -948,6 +945,29 @@ struct RestBar: View {
                 .ignoresSafeArea(edges: .bottom)
         )
         .transition(.move(edge: .bottom))
+    }
+
+    private var countdown: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            CapsLabel("Rest")
+            Text(rest.text)
+                .scaledFont(34, weight: .heavy, design: .rounded)
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize()
+                .accessibilityLabel("\(rest.text) of rest left")
+        }
+    }
+
+    @ViewBuilder
+    private var buttons: some View {
+        Button("+15 s") { rest.add(seconds: 15) }
+            .buttonStyle(ChipButtonStyle(fill: Theme.line))
+            .accessibilityLabel("Add 15 seconds of rest")
+        // Ends the rest early so you can start the next set.
+        Button("Start set") { rest.stop() }
+            .buttonStyle(ChipButtonStyle(fill: Theme.line))
+            .accessibilityLabel("Start next set")
     }
 }
 

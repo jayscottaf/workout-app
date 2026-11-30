@@ -222,8 +222,15 @@ struct AddGymSheet: View {
     let onSave: (String, [String]) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
-    @State private var chosen = Set(EquipmentCatalog.commonIDs)
+    /// A new gym starts with everything ticked. Untick what it doesn't have, now or later.
+    @State private var chosen = Set(EquipmentCatalog.all.map(\.id))
+    @State private var showList = false
     @State private var newMachine = false
+
+    private var summary: String {
+        let total = EquipmentCatalog.all.count
+        return chosen.count >= total ? "Everything (\(total))" : "\(chosen.count) of \(total)"
+    }
 
     var body: some View {
         NavigationStack {
@@ -232,18 +239,29 @@ struct AddGymSheet: View {
                     TextField("For example: Downtown gym", text: $name)
                 }
                 Section {
-                    ForEach(EquipmentCatalog.all) { type in
-                        Toggle(type.name, isOn: Binding(
-                            get: { chosen.contains(type.id) },
-                            set: { isOn in
-                                if isOn { chosen.insert(type.id) } else { chosen.remove(type.id) }
-                            }))
+                    DisclosureGroup(isExpanded: $showList) {
+                        HStack {
+                            Button("Tick all") { chosen = Set(EquipmentCatalog.all.map(\.id)) }
+                                .disabled(chosen.count >= EquipmentCatalog.all.count)
+                            Spacer()
+                            Button("Clear all") { chosen.removeAll() }
+                                .disabled(chosen.isEmpty)
+                        }
+                        .buttonStyle(.borderless)
+                        ForEach(EquipmentCatalog.all) { type in
+                            Toggle(type.name, isOn: Binding(
+                                get: { chosen.contains(type.id) },
+                                set: { isOn in
+                                    if isOn { chosen.insert(type.id) } else { chosen.remove(type.id) }
+                                }))
+                        }
+                        Button("Add a machine that is not listed") { newMachine = true }
+                    } label: {
+                        LabeledContent("Equipment", value: summary)
                     }
-                    Button("Add a machine that is not listed") { newMachine = true }
-                } header: {
-                    Text("What does it have?")
+                    .accessibilityIdentifier("newGymEquipment")
                 } footer: {
-                    Text("Tick what this gym has. You can change this any time.")
+                    Text("Every piece is ticked to start. Open the list only if you want to untick what this gym doesn't have. You can change it any time.")
                 }
             }
             .navigationTitle("New gym")

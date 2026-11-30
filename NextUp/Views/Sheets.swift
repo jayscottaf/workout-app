@@ -28,6 +28,14 @@ struct SwapSheet: View {
                         .foregroundStyle(Theme.muted)
                 }
 
+                if let current {
+                    let recent = Planner.recentlyUsed(history: history, gym: gym?.info, group: current.muscle.group,
+                                                      excluding: [current.id], limit: 4)
+                    if !recent.isEmpty {
+                        RecentlyUsedSection(recent: recent, gym: gym, current: [], onPick: onPick)
+                    }
+                }
+
                 if options.isEmpty {
                     Text("Nothing equivalent is set up for this gym. Add more equipment under Gyms.")
                         .scaledFont(15)
@@ -176,7 +184,7 @@ struct SettingsView: View {
                 } footer: {
                     Text(restSeconds == 0
                          ? "Automatic: 2:00 after big lifts like presses and squats, 1:15 after smaller ones, 1:00 in the 20 minute version."
-                         : "Every rest countdown starts at \(RestSetting.label(restSeconds)). You can still add 15 seconds or skip during a workout.")
+                         : "Every rest countdown starts at \(RestSetting.label(restSeconds)). You can still add 15 seconds, or tap Start set to end it early.")
                 }
 
                 Section {

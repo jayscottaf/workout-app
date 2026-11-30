@@ -180,22 +180,36 @@ final class CoachNotifications: NSObject, ObservableObject, UNUserNotificationCe
 
     // MARK: UNUserNotificationCenterDelegate
 
+    // These use the completion-handler versions on purpose. With the `async` versions, iOS calls its own
+    // completion handler off the main thread, and UIKit crashes when a notification is opened (Build 15:
+    // press and hold a nudge, then tap it). Here the work and the completion both happen on the main thread.
+
     /// Opening a nudge counts as a reply, so the next ones don't back off, and shows it in full on Today.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                            didReceive response: UNNotificationResponse) async {
+                                            didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
         let request = response.notification.request
-        guard request.identifier.hasPrefix(CoachSetting.idPrefix) else { return }
-        if request.identifier != CoachSetting.previewID {
-            UserDefaults.standard.set(true, forKey: CoachSetting.tappedKey)
+        let isCoach = request.identifier.hasPrefix(CoachSetting.idPrefix)
+        let title = request.content.title
+        let body = request.content.body
+        let quick = request.content.userInfo["quick"] as? Bool ?? false
+        let isPreview = request.identifier == CoachSetting.previewID
+        DispatchQueue.main.async {
+            if isCoach {
+                if !isPreview { UserDefaults.standard.set(true, forKey: CoachSetting.tappedKey) }
+                MainActor.assumeIsolated {
+                    CoachNotifications.shared.opened = CoachCard(title: title, body: body, quick: quick)
+                }
+            }
+            completionHandler()
         }
-        let card = CoachCard(title: request.content.title, body: request.content.body,
-                             quick: request.content.userInfo["quick"] as? Bool ?? false)
-        await MainActor.run { CoachNotifications.shared.opened = card }
     }
 
     /// While the app is open nothing pops up (as before), except the sample you asked for in Settings.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        notification.request.identifier == CoachSetting.previewID ? [.banner, .sound] : []
+                                            willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        let options: UNNotificationPresentationOptions = notification.request.identifier == CoachSetting.previewID ? [.banner, .sound] : []
+        DispatchQueue.main.async { completionHandler(options) }
     }
 }

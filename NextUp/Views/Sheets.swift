@@ -28,6 +28,14 @@ struct SwapSheet: View {
                         .foregroundStyle(Theme.muted)
                 }
 
+                if let current {
+                    let recent = Planner.recentlyUsed(history: history, gym: gym?.info, group: current.muscle.group,
+                                                      excluding: [current.id], limit: 4)
+                    if !recent.isEmpty {
+                        RecentlyUsedSection(recent: recent, gym: gym, current: [], onPick: onPick)
+                    }
+                }
+
                 if options.isEmpty {
                     Text("Nothing equivalent is set up for this gym. Add more equipment under Gyms.")
                         .scaledFont(15)

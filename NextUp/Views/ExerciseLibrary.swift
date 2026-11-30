@@ -73,12 +73,9 @@ struct AddExerciseSheet: View {
 
     @ViewBuilder
     private var home: some View {
-        let recent = recentExercises
+        let recent = Planner.recentlyUsed(history: Store.history(workouts), gym: gym?.info, excluding: excluded, limit: 8)
         if !recent.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                CapsLabel("Recent")
-                LibraryRows(exercises: recent, gym: gym, current: current, onPick: onPick)
-            }
+            RecentlyUsedSection(recent: recent, gym: gym, current: current, onPick: onPick)
         }
         VStack(alignment: .leading, spacing: 8) {
             CapsLabel("By muscle")
@@ -112,21 +109,6 @@ struct AddExerciseSheet: View {
         .scaledFont(14, weight: .semibold)
         .foregroundStyle(Theme.volt)
         .buttonStyle(.plain)
-    }
-
-    /// Exercises from your last workouts, newest first, at most eight.
-    private var recentExercises: [ExerciseDef] {
-        var seen = Set<String>(), list: [ExerciseDef] = []
-        for workout in workouts.prefix(10) {
-            for entry in workout.sortedEntries where !seen.contains(entry.exerciseID) && !excluded.contains(entry.exerciseID) {
-                seen.insert(entry.exerciseID)
-                if let exercise = ExerciseCatalog.exercise(entry.exerciseID), !ExerciseCatalog.isRetired(exercise.id) {
-                    list.append(exercise)
-                }
-                if list.count == 8 { return list }
-            }
-        }
-        return list
     }
 
     private func count(_ group: MuscleGroup) -> Int {
@@ -188,6 +170,7 @@ struct LibraryListView: View {
     let onPick: (ExerciseDef) -> Void
     @State private var filter: EquipmentFilter = .all
     @State private var onlyHere = true
+    @Query(sort: \Workout.startedAt, order: .reverse) private var workouts: [Workout]
 
     var body: some View {
         let info = gym?.info
@@ -202,6 +185,13 @@ struct LibraryListView: View {
                 + shown.filter { ExerciseCatalog.moreIDs.contains($0.id) }.sorted { $0.name < $1.name }
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                if let group = list.group {
+                    let recent = Planner.recentlyUsed(history: Store.history(workouts), gym: info, group: group,
+                                                      excluding: excluded, limit: 4)
+                    if !recent.isEmpty {
+                        RecentlyUsedSection(recent: recent, gym: gym, current: current, onPick: onPick)
+                    }
+                }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(chips, id: \.self) { chip in
@@ -242,6 +232,10 @@ struct LibraryRows: View {
     let gym: Gym?
     let current: [String]
     let onPick: (ExerciseDef) -> Void
+    /// Second line for some rows instead of muscle · equipment, e.g. "Last time 90 lb × 10".
+    var details: [String: String] = [:]
+    /// Accessibility id prefix, so the same exercise in two lists can be told apart in UI tests.
+    var idPrefix = "add"
     @AppStorage("keptPairs") private var keptPairs = ""
     @Environment(\.modelContext) private var context
 
@@ -260,7 +254,7 @@ struct LibraryRows: View {
                             Text(exercise.name)
                                 .scaledFont(16, weight: .semibold)
                                 .foregroundStyle(available ? Theme.text : Theme.text.opacity(0.75))
-                            Text(available ? "\(exercise.muscle.title) · \(exercise.equipmentType.name)"
+                            Text(available ? details[exercise.id] ?? "\(exercise.muscle.title) · \(exercise.equipmentType.name)"
                                            : "\(exercise.equipmentType.name) · not ticked here yet, tap to add")
                                 .scaledFont(13)
                                 .foregroundStyle(Theme.muted)
@@ -281,9 +275,25 @@ struct LibraryRows: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier(available ? "add-\(exercise.id)" : "addNew-\(exercise.id)")
+                .accessibilityIdentifier(available ? "\(idPrefix)-\(exercise.id)" : "\(idPrefix)New-\(exercise.id)")
             }
         }
         .background(Theme.surface2, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+}
+
+/// "Recently used": what you did lately, this gym first, with your best set from last time.
+struct RecentlyUsedSection: View {
+    let recent: [RecentUse]
+    let gym: Gym?
+    let current: [String]
+    let onPick: (ExerciseDef) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            CapsLabel("Recently used")
+            LibraryRows(exercises: recent.map(\.exercise), gym: gym, current: current, onPick: onPick,
+                        details: Dictionary(uniqueKeysWithValues: recent.map { ($0.exercise.id, $0.detail) }), idPrefix: "recent")
+        }
     }
 }

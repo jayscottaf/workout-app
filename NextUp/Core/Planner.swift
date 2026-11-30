@@ -23,6 +23,23 @@ struct SwapOption {
     var detail: String
 }
 
+/// An exercise you did lately, with your best set from the last time.
+struct RecentUse: Identifiable {
+    var exercise: ExerciseDef
+    var date: Date
+    /// Done at the gym you're at now (or no gym was given).
+    var atThisGym: Bool
+    var lastSet: SetRecord
+
+    var id: String { exercise.id }
+
+    /// "Last time 90 lb × 10", "Last time 15 reps", with "· other gym" when it was done elsewhere.
+    var detail: String {
+        let set = lastSet.weight > 0 ? "\(Fmt.lb(lastSet.weight)) × \(lastSet.reps)" : "\(lastSet.reps) reps"
+        return "Last time \(set)" + (atThisGym ? "" : " · other gym")
+    }
+}
+
 struct ExerciseIdea {
     var exercise: ExerciseDef
     var muscle: Muscle
@@ -153,6 +170,34 @@ enum Planner {
         }.map(\.1)
         if !options.isEmpty { options[0].isBestMatch = true }
         return options
+    }
+
+    // MARK: recently used
+
+    /// Exercises you have logged lately, for "Recently used" at the top of Add and Swap.
+    /// Ones done at this gym come first, then ones done only at other gyms; newest first within each.
+    /// Only exercises this gym can do are listed, so a machine it doesn't have never shows up.
+    static func recentlyUsed(history: History, gym: GymInfo?, group: MuscleGroup? = nil, excluding: Set<String> = [],
+                             limit: Int = 5) -> [RecentUse] {
+        var here: [RecentUse] = [], elsewhere: [RecentUse] = []
+        var seenHere = Set<String>(), seenAnywhere = Set<String>()
+        for workout in history.workouts {
+            let atThisGym = gym == nil || workout.gymID == gym?.id
+            for entry in workout.entries where !entry.sets.isEmpty && !excluding.contains(entry.exerciseID) {
+                guard let exercise = ExerciseCatalog.exercise(entry.exerciseID), !ExerciseCatalog.isRetired(exercise.id),
+                      group == nil || exercise.muscle.group == group, isAvailable(exercise, gym: gym) else { continue }
+                let best = entry.sets.max { ($0.weight, $0.reps) < ($1.weight, $1.reps) } ?? entry.sets[0]
+                if atThisGym, !seenHere.contains(exercise.id) {
+                    seenHere.insert(exercise.id)
+                    here.append(RecentUse(exercise: exercise, date: workout.date, atThisGym: true, lastSet: best))
+                } else if !atThisGym, !seenAnywhere.contains(exercise.id) {
+                    elsewhere.append(RecentUse(exercise: exercise, date: workout.date, atThisGym: false, lastSet: best))
+                }
+                seenAnywhere.insert(exercise.id)
+            }
+        }
+        let onlyElsewhere = elsewhere.filter { !seenHere.contains($0.exercise.id) }
+        return Array((here + onlyElsewhere).prefix(limit))
     }
 
     /// Equivalent exercises this gym cannot do (shown greyed out).

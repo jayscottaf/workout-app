@@ -15,6 +15,8 @@ enum CoachSetting {
     static let quietKey = "coachQuietLevel"
     static let tappedKey = "coachTapped"
     static let rotationKey = "coachRotation"
+    /// When the last nudge went out, so moving the time later never sends a second one that day.
+    static let lastSentKey = "coachLastSent"
 
     static let idPrefix = "coach-"
     static let previewID = "coach-preview"
@@ -36,6 +38,9 @@ final class CoachNotifications: NSObject, UNUserNotificationCenterDelegate {
     /// UI tests and screenshots never schedule anything.
     private let isDemo = ProcessInfo.processInfo.arguments.contains("-demoData")
     private var pendingIDs: [String] { Coach.ladder.indices.map { "\(CoachSetting.idPrefix)\($0)" } }
+    /// Goes up on every refresh and when nudges are turned off, so scheduling that is still waiting
+    /// on the system from an earlier call gives up instead of adding stale nudges.
+    private var generation = 0
 
     var enabled: Bool { defaults.bool(forKey: CoachSetting.enabledKey) }
 
@@ -50,6 +55,7 @@ final class CoachNotifications: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func setEnabled(_ on: Bool) {
+        generation += 1
         defaults.set(on, forKey: CoachSetting.enabledKey)
         if on {
             defaults.set(Date().timeIntervalSince1970, forKey: CoachSetting.enabledAtKey)
@@ -61,6 +67,8 @@ final class CoachNotifications: NSObject, UNUserNotificationCenterDelegate {
     /// Works out this break's nudges again and replaces the pending ones.
     /// `workouts` includes one in progress (it counts as training today); `cardioDates` come from Apple Health.
     func refresh(workouts: [Workout], cardioDates: [Date], now: Date = Date()) {
+        generation += 1
+        let current = generation
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: pendingIDs)
         guard enabled, !isDemo else { return }
@@ -90,20 +98,30 @@ final class CoachNotifications: NSObject, UNUserNotificationCenterDelegate {
         }
 
         let gap = defaults.integer(forKey: CoachSetting.gapKey)
-        let upcoming = Coach.nudges(lastTrained: lastTrained, usualGap: gap, quietLevel: quiet, minuteOfDay: minute)
-            .filter { $0.date > now }
+        let lapse = Coach.nudges(lastTrained: lastTrained, usualGap: gap, quietLevel: quiet, minuteOfDay: minute)
+        let calendar = Calendar.current
+        // Nudges whose time has passed went out. Remember the latest, and never send another on that day.
+        let enabledAt = Date(timeIntervalSince1970: defaults.double(forKey: CoachSetting.enabledAtKey))
+        if let sent = lapse.map(\.date).filter({ $0 > enabledAt && $0 <= now }).max(),
+           sent.timeIntervalSince1970 > defaults.double(forKey: CoachSetting.lastSentKey) {
+            defaults.set(sent.timeIntervalSince1970, forKey: CoachSetting.lastSentKey)
+        }
+        let lastSent = defaults.double(forKey: CoachSetting.lastSentKey)
+        let sentDay = lastSent > 0 ? calendar.startOfDay(for: Date(timeIntervalSince1970: lastSent)) : nil
+        let upcoming = lapse.filter { $0.date > now && calendar.startOfDay(for: $0.date) != sentDay }
         guard !upcoming.isEmpty else { return }
 
         let history = Store.history(workouts)
         let nextDay = Rotation.nextDay(history: history)
         let rotation = defaults.integer(forKey: CoachSetting.rotationKey)
-        let calendar = Calendar.current
         let goalCardio = Self.goalCardio(cardioDates)
         let goal = Self.weeklyGoal
         Task {
             let status = await center.notificationSettings().authorizationStatus
             guard status == .authorized || status == .provisional else { return }
             for nudge in upcoming {
+                // A newer refresh, or turning nudges off, replaced this schedule while it waited.
+                guard current == generation, enabled else { return }
                 let context = Coach.context(history: history, nextDay: nextDay, lastTrained: lastTrained, at: nudge.date,
                                            cardioDates: goalCardio, weeklyGoal: goal)
                 let message = Coach.message(step: nudge.step, rotation: rotation, context: context)

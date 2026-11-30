@@ -26,13 +26,24 @@ enum CoachSetting {
     }
 }
 
+/// A nudge you tapped, shown in full on the Today screen (a banner can cut a long one off).
+struct CoachCard: Identifiable, Equatable {
+    let id = UUID()
+    var title: String
+    var body: String
+    var quick: Bool
+}
+
 /// Schedules coach nudges on this iPhone. Nothing leaves the phone.
 ///
 /// Each time the app opens, goes to the background or a workout ends, the nudges for the current break
 /// are worked out again from your history and the pending ones replaced, so a workout always cancels them.
 @MainActor
-final class CoachNotifications: NSObject, UNUserNotificationCenterDelegate {
+final class CoachNotifications: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
     static let shared = CoachNotifications()
+
+    /// The nudge you last tapped, until you start a workout or close the card.
+    @Published var opened: CoachCard?
 
     private let defaults = UserDefaults.standard
     /// UI tests and screenshots never schedule anything.
@@ -163,18 +174,23 @@ final class CoachNotifications: NSObject, UNUserNotificationCenterDelegate {
         content.body = message.body
         content.sound = .default
         content.threadIdentifier = "coach"
+        content.userInfo = ["quick": message.quick]
         return content
     }
 
     // MARK: UNUserNotificationCenterDelegate
 
-    /// Opening a nudge counts as a reply, so the next ones don't back off.
+    /// Opening a nudge counts as a reply, so the next ones don't back off, and shows it in full on Today.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse) async {
-        let id = response.notification.request.identifier
-        if id.hasPrefix(CoachSetting.idPrefix), id != CoachSetting.previewID {
+        let request = response.notification.request
+        guard request.identifier.hasPrefix(CoachSetting.idPrefix) else { return }
+        if request.identifier != CoachSetting.previewID {
             UserDefaults.standard.set(true, forKey: CoachSetting.tappedKey)
         }
+        let card = CoachCard(title: request.content.title, body: request.content.body,
+                             quick: request.content.userInfo["quick"] as? Bool ?? false)
+        await MainActor.run { CoachNotifications.shared.opened = card }
     }
 
     /// While the app is open nothing pops up (as before), except the sample you asked for in Settings.

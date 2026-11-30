@@ -93,6 +93,8 @@ enum Coach {
     struct Message: Equatable {
         var title: String
         var body: String
+        /// Suggests the 20-minute version, so the app offers that when you open the nudge.
+        var quick = false
     }
 
     /// `cardioDates` count toward the weekly goal (leave empty when cardio doesn't count), as on the Today screen.
@@ -210,7 +212,7 @@ enum Coach {
         }
         if context.quickCount > 0 {
             result.append(Message(title: "Short on time?",
-                                  body: "The 20-minute \(day) still counts. \(context.quickCount) exercises, in and out."))
+                                  body: "The 20-minute \(day) still counts. \(context.quickCount) exercises, in and out.", quick: true))
         }
         return result
     }

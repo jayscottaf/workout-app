@@ -100,6 +100,8 @@ final class CoachTests: XCTestCase {
                           "the next break starts somewhere else")
         XCTAssertEqual(personal[0].body, "Last time: Lat pulldown, 140 lb × 10. Same weight, one more rep?")
         XCTAssertEqual(personal[1].body, "The 20-minute Back & biceps still counts. 4 exercises, in and out.")
+        XCTAssertTrue(personal[1].quick, "opening it offers the 20-minute version")
+        XCTAssertFalse(personal[0].quick)
     }
 
     func testEveryLineReadsWell() {

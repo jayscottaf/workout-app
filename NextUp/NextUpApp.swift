@@ -79,6 +79,7 @@ struct RootView: View {
     @Query(sort: \Workout.startedAt, order: .reverse) private var workouts: [Workout]
     @State private var session: Workout?
     @State private var didResume = false
+    @State private var tab = 0
     @State private var showDatabaseProblem = NextUpApp.databaseProblem != nil
     /// First launch with nothing logged: a short setup (units, routine, goal, gym name).
     @AppStorage(WelcomeView.seenKey) private var sawWelcome = false
@@ -89,14 +90,19 @@ struct RootView: View {
     }
 
     var body: some View {
-        TabView {
+        TabView(selection: $tab) {
             TodayView(onStart: { session = $0 })
                 .tabItem { Label("Today", systemImage: "dumbbell.fill") }
+                .tag(0)
             ProgressScreen()
                 .tabItem { Label("Progress", systemImage: "chart.line.uptrend.xyaxis") }
+                .tag(1)
             GymsView()
                 .tabItem { Label("Gyms", systemImage: "mappin.and.ellipse") }
+                .tag(2)
         }
+        // A tapped coach nudge is shown in full on Today.
+        .onReceive(CoachNotifications.shared.$opened) { card in if card != nil { tab = 0 } }
         .fullScreenCover(item: $session) { workout in
             WorkoutFlowView(workout: workout) { session = nil }
         }

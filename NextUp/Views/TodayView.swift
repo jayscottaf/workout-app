@@ -25,6 +25,8 @@ struct TodayView: View {
     @State private var showRoutine = false
     @State private var equipmentGym: Gym?
     @ObservedObject private var routine = RoutineStore.shared
+    /// A coach nudge you tapped, shown here in full.
+    @ObservedObject private var coach = CoachNotifications.shared
     @State private var showRecap = false
     /// Today's exercises after "Edit today" (swaps, removals, additions, order). nil = the routine as planned.
     @State private var customPlan: [PlannedExercise]?
@@ -51,6 +53,9 @@ struct TodayView: View {
         ScrollView {
             VStack(spacing: 12) {
                 header(gym: gym)
+                if let card = coach.opened, active == nil {
+                    coachCard(card, day: day, history: history, gym: gym, overrides: overrides)
+                }
                 if let active {
                     resumeCard(active)
                 } else {
@@ -89,6 +94,8 @@ struct TodayView: View {
         // Today's edits belong to this day at this gym.
         .onChange(of: dayOverride?.id) { customPlan = nil; openTag = nil }
         .onChange(of: currentGymID) { customPlan = nil }
+        // A nudge tapped while Settings was open (the sample): close it so the card shows.
+        .onChange(of: coach.opened) { _, card in if card != nil { showSettings = false } }
     }
 
     // MARK: header
@@ -378,6 +385,48 @@ struct TodayView: View {
         onStart(workout)
     }
 
+    // MARK: coach
+
+    /// The whole nudge you tapped (a banner can cut it off), with a way to start straight away.
+    private func coachCard(_ card: CoachCard, day: DayType, history: History, gym: Gym?,
+                           overrides: [String: ClosedRange<Int>]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                CapsLabel("Coach")
+                Spacer()
+                Button {
+                    coach.opened = nil
+                } label: {
+                    Image(systemName: "xmark")
+                        .scaledFont(14, weight: .bold)
+                        .foregroundStyle(Theme.muted)
+                        .frame(width: 32, height: 32)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close")
+            }
+            Text(card.title)
+                .scaledFont(20, weight: .heavy)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(card.body)
+                .scaledFont(16)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(card.quick ? "Start the 20-minute \(day.title)" : "Start \(day.title)") {
+                coach.opened = nil
+                start(day: day, quick: card.quick, history: history, gym: gym, overrides: overrides)
+            }
+            .buttonStyle(PrimaryButtonStyle(height: 52))
+            .accessibilityIdentifier("coachStart")
+            Button("Not now") { coach.opened = nil }
+                .scaledFont(15, weight: .semibold)
+                .foregroundStyle(Theme.muted)
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .buttonStyle(.plain)
+        }
+        .card()
+        .accessibilityIdentifier("coachCard")
+    }
+
     // MARK: week and streak
 
     private func weekCard(_ status: WeekStatus) -> some View {
@@ -417,6 +466,12 @@ struct TodayView: View {
                 .foregroundStyle(Theme.muted)
                 .lineLimit(2, reservesSpace: false)
                 .fixedSize(horizontal: false, vertical: true)
+            if status.best > status.streak {
+                Text("Best: \(status.best) weeks")
+                    .scaledFont(13, weight: .semibold)
+                    .foregroundStyle(Theme.muted)
+                    .accessibilityIdentifier("bestStreak")
+            }
         }
         .card()
         .accessibilityElement(children: .combine)

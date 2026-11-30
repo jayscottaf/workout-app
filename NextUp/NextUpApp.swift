@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UserNotifications
 
 @main
 struct NextUpApp: App {
@@ -51,6 +52,8 @@ struct NextUpApp: App {
         if NextUpApp.databaseProblem == nil {
             WatchLink.shared.activate(container: container, health: health)
         }
+        // Coach nudges: notes when one is opened, and keeps notifications quiet while the app is open.
+        UNUserNotificationCenter.current().delegate = CoachNotifications.shared
         // A countdown started, lengthened or skipped on the phone shows on the Watch too.
         RestTimer.shared.onChange = { WatchLink.shared.push() }
     }
@@ -76,6 +79,7 @@ struct RootView: View {
     @Query(sort: \Workout.startedAt, order: .reverse) private var workouts: [Workout]
     @State private var session: Workout?
     @State private var didResume = false
+    @State private var tab = 0
     @State private var showDatabaseProblem = NextUpApp.databaseProblem != nil
     /// First launch with nothing logged: a short setup (units, routine, goal, gym name).
     @AppStorage(WelcomeView.seenKey) private var sawWelcome = false
@@ -86,14 +90,19 @@ struct RootView: View {
     }
 
     var body: some View {
-        TabView {
+        TabView(selection: $tab) {
             TodayView(onStart: { session = $0 })
                 .tabItem { Label("Today", systemImage: "dumbbell.fill") }
+                .tag(0)
             ProgressScreen()
                 .tabItem { Label("Progress", systemImage: "chart.line.uptrend.xyaxis") }
+                .tag(1)
             GymsView()
                 .tabItem { Label("Gyms", systemImage: "mappin.and.ellipse") }
+                .tag(2)
         }
+        // A tapped coach nudge is shown in full on Today.
+        .onReceive(CoachNotifications.shared.$opened) { card in if card != nil { tab = 0 } }
         .fullScreenCover(item: $session) { workout in
             WorkoutFlowView(workout: workout) { session = nil }
         }
@@ -118,13 +127,24 @@ struct RootView: View {
             if let id, session?.id == id { session = nil }
         }
         .onChange(of: watchSignature, initial: true) { _, _ in WatchLink.shared.push() }
+        // A workout started or finished, or new cardio from Apple Health: work out the coach nudges again.
+        .onChange(of: coachSignature) { _, _ in refreshCoach() }
         .task { await health.refresh() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 Task { await health.refresh() }
                 WatchLink.shared.push()
             }
+            if phase == .active || phase == .background { refreshCoach() }
         }
+    }
+
+    private var coachSignature: String {
+        "\(workouts.count)-\(workouts.first?.startedAt.timeIntervalSince1970 ?? 0)-\(workouts.first?.endedAt != nil)-\(health.cardio.count)"
+    }
+
+    private func refreshCoach() {
+        CoachNotifications.shared.refresh(workouts: workouts, cardioDates: health.cardio.map(\.date))
     }
 
     /// Changes whenever something the Watch shows has changed.

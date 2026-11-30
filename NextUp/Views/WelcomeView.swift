@@ -12,6 +12,9 @@ struct WelcomeView: View {
     @AppStorage("weeklyGoal") private var weeklyGoal = 3
     @AppStorage(Units.key) private var unitRaw = WeightUnit.lb.rawValue
     @State private var gymName = ""
+    @AppStorage(CoachSetting.enabledKey) private var coachEnabled = false
+    @AppStorage(CoachSetting.timeKey) private var coachMinute = CoachSetting.defaultTime
+    @State private var coachBlocked = false
     @ObservedObject private var routine = RoutineStore.shared
 
     var body: some View {
@@ -77,6 +80,41 @@ struct WelcomeView: View {
                     Text("Your goal")
                 } footer: {
                     Text("Your streak counts weeks where you reach this.")
+                }
+
+                Section {
+                    Toggle("Want gentle nudges?", isOn: Binding(
+                        get: { coachEnabled },
+                        set: { on in
+                            guard on else {
+                                CoachNotifications.shared.setEnabled(false)
+                                return
+                            }
+                            // Apple's permission prompt only appears once you say yes here.
+                            Task {
+                                let allowed = await CoachNotifications.shared.requestPermission()
+                                coachBlocked = !allowed
+                                CoachNotifications.shared.setEnabled(allowed)
+                            }
+                        }))
+                        .accessibilityIdentifier("welcomeCoach")
+                    if coachEnabled {
+                        DatePicker("Time", selection: Binding(
+                            get: { Calendar.current.date(bySettingHour: coachMinute / 60, minute: coachMinute % 60, second: 0, of: Date()) ?? Date() },
+                            set: { date in
+                                let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+                                coachMinute = (parts.hour ?? 17) * 60 + (parts.minute ?? 30)
+                            }), displayedComponents: .hourAndMinute)
+                    }
+                    if coachBlocked {
+                        Text("Notifications are off for Next Up. You can turn them on later in the iPhone Settings app, then under Settings > Coach here.")
+                            .scaledFont(13)
+                            .foregroundStyle(Theme.muted)
+                    }
+                } header: {
+                    Text("Coach")
+                } footer: {
+                    Text("Optional. If you go a day or so longer than usual without training, you get a short, encouraging note: a record to beat, what's next, or a quick pep talk. At most one a day. Leave it off for now if you like; it's in Settings > Coach any time.")
                 }
 
                 Section {

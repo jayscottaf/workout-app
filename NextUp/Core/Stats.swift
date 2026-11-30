@@ -102,6 +102,9 @@ struct WeekStatus: Equatable {
     /// This week's lifting sessions and cardio days. `thisWeek` is their sum when cardio counts.
     var lifts: Int = 0
     var cardio: Int = 0
+    /// The longest run of weeks in a row that reached the goal, ever (the current streak included).
+    /// When a streak ends, this is what's left to beat.
+    var best: Int = 0
 
     var goalReached: Bool { thisWeek >= goal }
     var remaining: Int { max(0, goal - thisWeek) }
@@ -132,8 +135,22 @@ enum Streak {
             streak += 1
             cursor = previous
         }
+        // Longest run of goal weeks: walk every reached week, oldest first, counting weeks that follow on.
+        var best = streak
+        var run = 0
+        var previousWeek: Date?
+        let reached = Set(lifts.keys).union(cardio.keys).filter { total($0) >= goal && $0 <= thisWeekStart }.sorted()
+        for week in reached {
+            if let previousWeek, calendar.date(byAdding: .weekOfYear, value: 1, to: previousWeek) == week {
+                run += 1
+            } else {
+                run = 1
+            }
+            best = max(best, run)
+            previousWeek = week
+        }
         return WeekStatus(thisWeek: thisWeek, goal: goal, streak: streak,
-                          lifts: lifts[thisWeekStart] ?? 0, cardio: cardio[thisWeekStart] ?? 0)
+                          lifts: lifts[thisWeekStart] ?? 0, cardio: cardio[thisWeekStart] ?? 0, best: best)
     }
 }
 

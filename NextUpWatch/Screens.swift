@@ -481,10 +481,13 @@ struct RestView: View {
                 Button("+15 s") { rest.add(seconds: 15) }
                     .buttonStyle(PillStyle(fill: Look.surface2, foreground: .white, height: 36))
                     .accessibilityLabel("Add 15 seconds of rest")
-                Button("Skip") { rest.stop() }
-                    .buttonStyle(PillStyle(height: 36))
-                    .doubleTapToPress()
-                    .accessibilityLabel("Skip rest")
+                // Ends the rest early so you can start the next set.
+                Button { rest.stop() } label: {
+                    Text("Start set").lineLimit(1).minimumScaleFactor(0.7)
+                }
+                .buttonStyle(PillStyle(height: 36))
+                .doubleTapToPress()
+                .accessibilityLabel("Start next set")
             }
         }
     }

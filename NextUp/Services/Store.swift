@@ -440,7 +440,7 @@ enum Store {
         if demo {
             DemoData.seed(context)
         } else {
-            makeGym(name: "My gym", typeIDs: EquipmentCatalog.commonIDs, context: context)
+            makeGym(name: "My gym", typeIDs: EquipmentCatalog.all.map(\.id), context: context)
         }
         try? context.save()
     }

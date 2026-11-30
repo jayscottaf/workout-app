@@ -926,9 +926,10 @@ struct RestBar: View {
                 Button("+15 s") { rest.add(seconds: 15) }
                     .buttonStyle(ChipButtonStyle(fill: Theme.line))
                     .accessibilityLabel("Add 15 seconds of rest")
-                Button("Skip") { rest.stop() }
+                // Ends the rest early so you can start the next set.
+                Button("Start set") { rest.stop() }
                     .buttonStyle(ChipButtonStyle(fill: Theme.line))
-                    .accessibilityLabel("Skip rest")
+                    .accessibilityLabel("Start next set")
             }
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {

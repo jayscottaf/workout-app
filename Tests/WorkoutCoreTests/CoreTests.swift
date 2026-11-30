@@ -694,6 +694,13 @@ final class LibraryTests: XCTestCase {
         XCTAssertTrue(found("bb row").contains("bb_row"))
     }
 
+    func testSearchFindsLyingLegCurlByOtherNames() {
+        XCTAssertEqual(first("lying leg curl"), "lying_leg_curl")
+        XCTAssertEqual(first("laying leg curl"), "lying_leg_curl")
+        XCTAssertEqual(first("prone leg curl"), "lying_leg_curl")
+        XCTAssertEqual(first("seated leg curl"), "seated_leg_curl")
+    }
+
     func testSearchByMuscleOrEquipmentAndNothingForNonsense() {
         XCTAssertTrue(found("hamstrings").contains("leg_curl"))
         XCTAssertTrue(found("kettlebell").contains("kb_swing"))

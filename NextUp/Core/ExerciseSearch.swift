@@ -61,6 +61,7 @@ enum ExerciseSearch {
         "rdls": "romanian deadlift", "tri": "triceps", "tris": "triceps", "bi": "biceps", "bis": "biceps",
         "ez": "ez-bar", "lats": "lat", "pec": "pec", "delts": "delts", "quad": "quads", "ham": "hamstrings",
         "hams": "hamstrings", "ab": "abs", "chinup": "pull-up", "chin": "pull-up",
+        "laying": "lying", "prone": "lying",
     ]
 
     private static func expand(_ text: String) -> String {

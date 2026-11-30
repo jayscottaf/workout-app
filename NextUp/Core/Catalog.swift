@@ -134,7 +134,7 @@ enum EquipmentCatalog {
         index[id] ?? custom.first { $0.id == id } ?? retired.first { $0.id == id }
     }
 
-    /// What a typical commercial gym has. Used to pre-tick the list when adding a gym.
+    /// What a typical commercial gym has. Used for the sample gym in demo data; new gyms start with everything.
     static let commonIDs: [String] = [
         "dumbbells", "barbell", "pullupBar", "cable", "latPulldown", "seatedRow",
         "chestPress", "pecDeck", "legPress", "legExtension", "legCurl", "calfRaise",

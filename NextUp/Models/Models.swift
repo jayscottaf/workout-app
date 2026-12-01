@@ -208,11 +208,15 @@ final class ExercisePrefs {
     var exerciseID: String = ""
     var repLow: Int = 8
     var repHigh: Int = 12
+    /// The rest countdown you chose for this exercise from the rest timer, in seconds. 0 means none: use the default.
+    /// A row made only for this has repLow 0, so it changes no rep range.
+    var restSeconds: Int = 0
 
-    init(exerciseID: String, repLow: Int, repHigh: Int) {
+    init(exerciseID: String, repLow: Int, repHigh: Int, restSeconds: Int = 0) {
         self.exerciseID = exerciseID
         self.repLow = repLow
         self.repHigh = repHigh
+        self.restSeconds = restSeconds
     }
 }
 

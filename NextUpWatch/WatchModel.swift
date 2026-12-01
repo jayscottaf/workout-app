@@ -108,7 +108,8 @@ final class WatchModel: NSObject, ObservableObject {
         if current.active?.setsLeft == 0 {
             rest.stop()
         } else {
-            rest.start(seconds: current.restOverride > 0 ? current.restOverride : entry.restSeconds)
+            // The phone sends each exercise's rest with Settings and Set rest already applied.
+            rest.start(seconds: entry.restSeconds)
         }
     }
 

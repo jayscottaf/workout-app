@@ -14,6 +14,19 @@ enum RestSetting {
         current > 0 ? current : exerciseRest
     }
 
+    /// The lengths offered by Set rest on the timer.
+    static let timerChoices = [30, 45, 60, 75, 90, 105, 120, 150, 180, 240, 300]
+
+    /// The rest you chose for this exercise with Set rest, if any.
+    static func custom(_ exerciseID: String, in prefs: [ExercisePrefs]) -> Int? {
+        prefs.first { $0.exerciseID == exerciseID && $0.restSeconds > 0 }?.restSeconds
+    }
+
+    /// The countdown after a set of `entry`: its own rest from Set rest, else the Settings length, else the automatic one.
+    static func seconds(for entry: ExerciseEntry, prefs: [ExercisePrefs]) -> Int {
+        custom(entry.exerciseID, in: prefs) ?? seconds(default: entry.restSeconds)
+    }
+
     static func step(_ value: Int, by offset: Int) -> Int {
         let index = choices.firstIndex(of: value) ?? 0
         return choices[min(max(index + offset, 0), choices.count - 1)]
@@ -32,6 +45,9 @@ final class RestTimer: ObservableObject {
 
     @Published private(set) var remaining: TimeInterval = 0
     @Published private(set) var total: TimeInterval = 0
+    /// The exercises this rest follows (two for a superset), so Set rest knows which one to remember the time for.
+    /// Empty when the rest was started on the Watch.
+    @Published private(set) var exerciseIDs: [String] = []
 
     private var endDate: Date?
     private var timer: Timer?
@@ -99,8 +115,9 @@ final class RestTimer: ObservableObject {
     }
 
     /// `title` is the workout's name and `next` says what comes after the rest; both are shown on the Lock Screen.
-    func start(seconds: Int, title: String = "", next: String = "") {
+    func start(seconds: Int, title: String = "", next: String = "", exercises: [String] = []) {
         guard seconds > 0 else { return }
+        exerciseIDs = exercises
         total = TimeInterval(seconds)
         remaining = total
         endDate = Date().addingTimeInterval(total)
@@ -122,6 +139,24 @@ final class RestTimer: ObservableObject {
         changed()
     }
 
+    /// Set rest on the timer: the countdown becomes `seconds` long, still counted from when this rest began.
+    func setLength(seconds: Int) {
+        guard let endDate, seconds > 0 else { return }
+        let began = endDate.addingTimeInterval(-total)
+        let newEnd = began.addingTimeInterval(TimeInterval(seconds))
+        guard newEnd > Date() else {
+            // Already rested that long.
+            stop()
+            return
+        }
+        self.endDate = newEnd
+        total = TimeInterval(seconds)
+        tick()
+        scheduleNotification()
+        showLiveActivity()
+        changed()
+    }
+
     func stop() {
         let wasRunning = isRunning
         clear()
@@ -132,6 +167,7 @@ final class RestTimer: ObservableObject {
     func follow(_ rest: WatchRest, title: String, next: String = "") {
         if let changedAt, rest.changedAt <= changedAt { return }
         changedAt = rest.changedAt
+        exerciseIDs = []
         guard let end = rest.endsAt, end > Date() else {
             clear()
             return

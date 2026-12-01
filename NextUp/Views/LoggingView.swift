@@ -991,7 +991,17 @@ struct RestBar: View {
     /// Pick how long to rest after this exercise. The time is remembered for it, so next time it starts there.
     private var setRest: some View {
         Menu {
-            Section("Rest after \(subject). Remembered for next time.") {
+            // The actions come first and the list is short, so everything fits above the rest bar without scrolling.
+            // Ends the rest early, for when you are ready before the countdown is.
+            Button { rest.stop() } label: {
+                Label("End rest now", systemImage: "forward.end")
+            }
+            if hasCustom {
+                Button { choose(0) } label: {
+                    Label("Use the usual rest", systemImage: "arrow.uturn.backward")
+                }
+            }
+            Section("Saved for \(subject)") {
                 ForEach(RestSetting.timerChoices, id: \.self) { seconds in
                     Button { choose(seconds) } label: {
                         if seconds == length {
@@ -1001,15 +1011,6 @@ struct RestBar: View {
                         }
                     }
                 }
-            }
-            if hasCustom {
-                Button { choose(0) } label: {
-                    Label("Use the usual rest", systemImage: "arrow.uturn.backward")
-                }
-            }
-            // Ends the rest early, for when you are ready before the countdown is.
-            Button { rest.stop() } label: {
-                Label("End rest now", systemImage: "forward.end")
             }
         } label: {
             Label("Set rest", systemImage: "timer")
@@ -1021,6 +1022,7 @@ struct RestBar: View {
                 .frame(minHeight: 44)
                 .background(Theme.line, in: Capsule())
         }
+        .menuOrder(.fixed)
         .accessibilityLabel("Set rest time for \(subject)")
         .accessibilityHint("Currently \(RestSetting.label(length)). Also lets you end this rest now.")
         .accessibilityIdentifier("setRest")

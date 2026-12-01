@@ -15,7 +15,7 @@ enum RestSetting {
     }
 
     /// The lengths offered by Set rest on the timer.
-    static let timerChoices = [30, 45, 60, 75, 90, 105, 120, 150, 180, 240, 300]
+    static let timerChoices = [30, 45, 60, 90, 120, 150, 180, 240, 300]
 
     /// The rest you chose for this exercise with Set rest, if any.
     static func custom(_ exerciseID: String, in prefs: [ExercisePrefs]) -> Int? {
@@ -167,11 +167,15 @@ final class RestTimer: ObservableObject {
     func follow(_ rest: WatchRest, title: String, next: String = "") {
         if let changedAt, rest.changedAt <= changedAt { return }
         changedAt = rest.changedAt
-        exerciseIDs = []
         guard let end = rest.endsAt, end > Date() else {
             clear()
             return
         }
+        // +15 s on the Watch keeps the same rest going (it began at the same moment), so it still follows the same exercises.
+        // A rest the Watch started itself follows the exercise on screen instead.
+        let began = end.addingTimeInterval(-rest.total)
+        let sameRest = endDate.map { abs($0.addingTimeInterval(-total).timeIntervalSince(began)) < 2 } ?? false
+        if !sameRest { exerciseIDs = [] }
         endDate = end
         total = max(rest.total, end.timeIntervalSinceNow)
         remaining = end.timeIntervalSinceNow

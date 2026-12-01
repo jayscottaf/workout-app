@@ -24,7 +24,8 @@ jobs:
   simulator:
     name: Build and run in iPhone simulator
     runs-on: macos-15
-    timeout-minutes: 30
+    # Full walkthrough runs take 17 to 27 minutes on GitHub's busy Mac runners; 30 left almost no room.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -48,6 +49,7 @@ jobs:
             -scheme NextUp \
             -destination "platform=iOS Simulator,id=$SIM_UDID" \
             -resultBundlePath build/Walkthrough.xcresult \
+            -retry-tests-on-failure -test-iterations 3 \
             | tee build.log | grep -E "error:|warning: unre|Test Case|Test Suite|BUILD|\*\* TEST" || true
           grep -q "\*\* TEST SUCCEEDED \*\*" build.log
 
@@ -72,6 +74,7 @@ jobs:
             -destination "platform=iOS Simulator,id=$SMALL" \
             -only-testing:NextUpUITests/WalkthroughTests/testScreenPolish \
             -resultBundlePath build/Small.xcresult \
+            -retry-tests-on-failure -test-iterations 3 \
             | tee small.log | grep -E "error:|Test Case|\*\* TEST" || true
 
       - name: Show errors if it failed

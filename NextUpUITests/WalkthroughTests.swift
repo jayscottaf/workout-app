@@ -49,7 +49,7 @@ final class WalkthroughTests: XCTestCase {
         app.buttons["logSet"].tap()
         XCTAssertTrue(app.staticTexts["REST"].waitForExistence(timeout: 5))
         shot("04-rest-timer")
-        app.buttons["Start next set"].tap()
+        app.endRest()
         app.buttons["logSet"].tap()
 
         // Finish early: summary explains the session in plain language.
@@ -150,7 +150,7 @@ final class WalkthroughTests: XCTestCase {
         app.buttons["logSet"].tap()
 
         // The gym now lists the new machine.
-        app.buttons["Start next set"].tap()
+        app.endRest()
         app.buttons["addMenu"].tap()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Equipment at'")).firstMatch.tap()
         // It is at the end of a long list.
@@ -281,7 +281,7 @@ final class WalkthroughTests: XCTestCase {
             app.buttons["startWorkout"].tap()
             XCTAssertTrue(app.buttons["logSet"].waitForExistence(timeout: 10))
             app.buttons["logSet"].tap()
-            app.buttons["Start next set"].tap()
+            app.endRest()
             app.buttons["finishWorkout"].tap()
             let confirm = app.buttons["Finish workout"]
             if confirm.waitForExistence(timeout: 3) { confirm.tap() }
@@ -345,7 +345,7 @@ final class WalkthroughTests: XCTestCase {
         shot("33-overlap-card")
 
         app.buttons["logSet"].tap()
-        app.buttons["Start next set"].tap()
+        app.endRest()
         app.buttons["finishWorkout"].tap()
         let confirm = app.buttons["Finish workout"]
         if confirm.waitForExistence(timeout: 3) { confirm.tap() }
@@ -417,11 +417,11 @@ final class WalkthroughTests: XCTestCase {
             app.buttons["logSet"].tap()
             XCTAssertTrue(app.staticTexts["REST"].waitForExistence(timeout: 5))
             shot("53-\(label)-rest")
-            app.buttons["Start next set"].tap()
+            app.endRest()
             // A few sets in: the current set should still be near the top.
             for _ in 0..<2 where app.buttons["logSet"].waitForExistence(timeout: 3) {
                 app.buttons["logSet"].tap()
-                if app.buttons["Start next set"].waitForExistence(timeout: 3) { app.buttons["Start next set"].tap() }
+                if app.buttons["setRest"].waitForExistence(timeout: 3) { app.endRest() }
             }
             sleep(1) // let the rest timer finish sliding away
             shot("54-\(label)-later-set")
@@ -466,5 +466,15 @@ final class WalkthroughTests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+}
+
+extension XCUIApplication {
+    /// Ends the rest countdown early: Set rest on the rest bar, then End rest now.
+    func endRest() {
+        buttons["setRest"].tap()
+        let end = buttons["End rest now"]
+        XCTAssertTrue(end.waitForExistence(timeout: 3))
+        end.tap()
     }
 }

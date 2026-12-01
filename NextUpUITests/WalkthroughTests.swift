@@ -471,10 +471,16 @@ final class WalkthroughTests: XCTestCase {
 
 extension XCUIApplication {
     /// Ends the rest countdown early: Set rest on the rest bar, then End rest now.
+    /// The first tap can land while the rest bar is still sliding up, so it tries up to three times.
     func endRest() {
-        buttons["setRest"].tap()
+        let setRest = buttons["setRest"]
+        XCTAssertTrue(setRest.waitForExistence(timeout: 5))
         let end = buttons["End rest now"]
-        XCTAssertTrue(end.waitForExistence(timeout: 3))
+        for _ in 0..<3 where !end.exists {
+            setRest.tap()
+            _ = end.waitForExistence(timeout: 2)
+        }
+        XCTAssertTrue(end.exists)
         end.tap()
     }
 }

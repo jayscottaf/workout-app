@@ -936,14 +936,7 @@ struct RestBar: View {
                     buttons
                 }
             }
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Theme.line)
-                    Capsule().fill(Theme.volt).frame(width: proxy.size.width * rest.progress)
-                }
-            }
-            .frame(height: 6)
-            .accessibilityHidden(true)
+            RestProgressBar(clock: rest.clock)
         }
         .padding(.horizontal, 20)
         .padding(.top, 14)
@@ -957,15 +950,7 @@ struct RestBar: View {
     }
 
     private var countdown: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            CapsLabel("Rest")
-            Text(rest.text)
-                .scaledFont(34, weight: .heavy, design: .rounded)
-                .monospacedDigit()
-                .lineLimit(1)
-                .fixedSize()
-                .accessibilityLabel("\(rest.text) of rest left")
-        }
+        RestCountdown(clock: rest.clock)
     }
 
     @ViewBuilder
@@ -1034,6 +1019,41 @@ struct RestBar: View {
         let usual = exercises.map { RestSetting.seconds(default: $0.restSeconds) }.max() ?? length
         rest.setLength(seconds: seconds > 0 ? seconds : usual)
         Haptics.tap()
+    }
+}
+
+/// The seconds left. Watches the rest clock itself, so only this redraws on each tick.
+private struct RestCountdown: View {
+    @ObservedObject var clock: RestClock
+    @EnvironmentObject private var rest: RestTimer
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            CapsLabel("Rest")
+            Text(rest.text)
+                .scaledFont(34, weight: .heavy, design: .rounded)
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize()
+                .accessibilityLabel("\(rest.text) of rest left")
+        }
+    }
+}
+
+/// The bar under the countdown. Also watches the rest clock itself.
+private struct RestProgressBar: View {
+    @ObservedObject var clock: RestClock
+    @EnvironmentObject private var rest: RestTimer
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.line)
+                Capsule().fill(Theme.volt).frame(width: proxy.size.width * rest.progress)
+            }
+        }
+        .frame(height: 6)
+        .accessibilityHidden(true)
     }
 }
 

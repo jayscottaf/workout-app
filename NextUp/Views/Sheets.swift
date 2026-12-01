@@ -405,6 +405,9 @@ struct HealthFixSteps: View {
         }
         .font(.subheadline)
         .accessibilityElement(children: .combine)
+        Text("Next Up not in the list? Try iPhone Settings > Privacy & Security > Health > Next Up.")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
         Button("Open the Health app") { openURL(HealthService.healthAppURL) }
             .accessibilityIdentifier("openHealth")
         Button("Check again") { Task { await health.refresh() } }

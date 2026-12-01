@@ -94,6 +94,7 @@ final class WatchLink: NSObject, ObservableObject {
     private func makeSnapshot() -> WatchSnapshot? {
         guard context != nil else { return nil }
         let workouts = fetchWorkouts()
+        let prefs = (try? context?.fetch(FetchDescriptor<ExercisePrefs>())) ?? []
         var snapshot = WatchSnapshot(restOverride: RestSetting.current, rest: RestTimer.shared.shared, unit: Units.current, sentAt: Date())
 
         if let active = workouts.first(where: { $0.endedAt == nil }) {
@@ -102,7 +103,7 @@ final class WatchLink: NSObject, ObservableObject {
                 trackHealth: !active.savedToHealth,
                 currentEntryID: active.allEntries.contains { $0.id == currentEntryID } ? currentEntryID : nil,
                 entries: active.sortedEntries.map { entry in
-                    WatchEntry(id: entry.id, name: entry.name, restSeconds: entry.restSeconds,
+                    WatchEntry(id: entry.id, name: entry.name, restSeconds: RestSetting.seconds(for: entry, prefs: prefs),
                                increment: entry.increment, isBodyweight: entry.isBodyweight, bar: entry.plateBar,
                                sets: entry.sortedSets.map { set in
                                    WatchSet(id: set.id, index: set.index, weight: set.weight, reps: set.reps,

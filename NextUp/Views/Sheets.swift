@@ -186,9 +186,10 @@ struct SettingsView: View {
                 } header: {
                     Text("Rest timer")
                 } footer: {
-                    Text(restSeconds == 0
+                    Text((restSeconds == 0
                          ? "Automatic: 2:00 after big lifts like presses and squats, 1:15 after smaller ones, 1:00 in the 20 minute version."
-                         : "Every rest countdown starts at \(RestSetting.label(restSeconds)). You can still add 15 seconds, or tap Start set to end it early.")
+                         : "Every rest countdown starts at \(RestSetting.label(restSeconds)).")
+                         + " To give one exercise its own rest, tap Set rest on the timer during a workout. That exercise keeps its time from then on.")
                 }
 
                 coachSection

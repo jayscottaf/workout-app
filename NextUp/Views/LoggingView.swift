@@ -94,7 +94,11 @@ struct LoggingView: View {
         }
         .screen()
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if rest.isRunning { RestBar() }
+            if rest.isRunning {
+                // The exercises this rest follows; for a rest started on the Watch, the one on screen.
+                let resting = entries.filter { rest.exerciseIDs.contains($0.exerciseID) }
+                RestBar(exercises: !resting.isEmpty ? resting : entries.indices.contains(position) ? [entries[position]] : [])
+            }
         }
         .overlay(alignment: .top) {
             if let banner {
@@ -847,12 +851,13 @@ struct LoggingView: View {
             if partner.order > entry.order {
                 rest.stop()
             } else {
-                rest.start(seconds: RestSetting.seconds(default: max(entry.restSeconds, partner.restSeconds)), title: workout.title,
-                           next: workout.nextUpText(after: partner))
+                rest.start(seconds: max(RestSetting.seconds(for: entry, prefs: prefs), RestSetting.seconds(for: partner, prefs: prefs)),
+                           title: workout.title, next: workout.nextUpText(after: partner),
+                           exercises: [entry.exerciseID, partner.exerciseID])
             }
         } else {
-            rest.start(seconds: RestSetting.seconds(default: entry.restSeconds), title: workout.title,
-                       next: workout.nextUpText(after: entry))
+            rest.start(seconds: RestSetting.seconds(for: entry, prefs: prefs), title: workout.title,
+                       next: workout.nextUpText(after: entry), exercises: [entry.exerciseID])
         }
     }
 
@@ -908,8 +913,12 @@ struct LoggingView: View {
 
 /// Bottom bar with the rest countdown.
 struct RestBar: View {
+    /// The exercises this rest follows (two for a superset). Set rest remembers the time for them.
+    let exercises: [ExerciseEntry]
     @EnvironmentObject private var rest: RestTimer
+    @Environment(\.modelContext) private var context
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Query private var prefs: [ExercisePrefs]
 
     var body: some View {
         VStack(spacing: 12) {
@@ -927,14 +936,7 @@ struct RestBar: View {
                     buttons
                 }
             }
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Theme.line)
-                    Capsule().fill(Theme.volt).frame(width: proxy.size.width * rest.progress)
-                }
-            }
-            .frame(height: 6)
-            .accessibilityHidden(true)
+            RestProgressBar(clock: rest.clock)
         }
         .padding(.horizontal, 20)
         .padding(.top, 14)
@@ -948,6 +950,84 @@ struct RestBar: View {
     }
 
     private var countdown: some View {
+        RestCountdown(clock: rest.clock)
+    }
+
+    @ViewBuilder
+    private var buttons: some View {
+        Button("+15 s") { rest.add(seconds: 15) }
+            .buttonStyle(ChipButtonStyle(fill: Theme.line))
+            .accessibilityLabel("Add 15 seconds of rest")
+        if !exercises.isEmpty { setRest }
+    }
+
+    /// "Rest after Bench press", or both names for a superset.
+    private var subject: String {
+        exercises.map(\.name).joined(separator: " and ")
+    }
+
+    /// The length this rest started at, rounded to whole seconds.
+    private var length: Int { Int(rest.total.rounded()) }
+
+    private var hasCustom: Bool {
+        exercises.contains { RestSetting.custom($0.exerciseID, in: prefs) != nil }
+    }
+
+    /// Pick how long to rest after this exercise. The time is remembered for it, so next time it starts there.
+    private var setRest: some View {
+        Menu {
+            // The actions come first and the list is short, so everything fits above the rest bar without scrolling.
+            // Ends the rest early, for when you are ready before the countdown is.
+            Button { rest.stop() } label: {
+                Label("End rest now", systemImage: "forward.end")
+            }
+            if hasCustom {
+                Button { choose(0) } label: {
+                    Label("Use the usual rest", systemImage: "arrow.uturn.backward")
+                }
+            }
+            Section("Saved for \(subject)") {
+                ForEach(RestSetting.timerChoices, id: \.self) { seconds in
+                    Button { choose(seconds) } label: {
+                        if seconds == length {
+                            Label(RestSetting.label(seconds), systemImage: "checkmark")
+                        } else {
+                            Text(RestSetting.label(seconds))
+                        }
+                    }
+                }
+            }
+        } label: {
+            Label("Set rest", systemImage: "timer")
+                .scaledFont(15, weight: .semibold)
+                .lineLimit(1)
+                .fixedSize()
+                .foregroundStyle(Theme.text)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 44)
+                .background(Theme.line, in: Capsule())
+        }
+        .menuOrder(.fixed)
+        .accessibilityLabel("Set rest time for \(subject)")
+        .accessibilityHint("Currently \(RestSetting.label(length)). Also lets you end this rest now.")
+        .accessibilityIdentifier("setRest")
+    }
+
+    /// Remember `seconds` for these exercises (0 goes back to the usual rest) and change this countdown to match.
+    private func choose(_ seconds: Int) {
+        Store.setRest(seconds, for: exercises.map(\.exerciseID), context: context)
+        let usual = exercises.map { RestSetting.seconds(default: $0.restSeconds) }.max() ?? length
+        rest.setLength(seconds: seconds > 0 ? seconds : usual)
+        Haptics.tap()
+    }
+}
+
+/// The seconds left. Watches the rest clock itself, so only this redraws on each tick.
+private struct RestCountdown: View {
+    @ObservedObject var clock: RestClock
+    @EnvironmentObject private var rest: RestTimer
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             CapsLabel("Rest")
             Text(rest.text)
@@ -958,16 +1038,22 @@ struct RestBar: View {
                 .accessibilityLabel("\(rest.text) of rest left")
         }
     }
+}
 
-    @ViewBuilder
-    private var buttons: some View {
-        Button("+15 s") { rest.add(seconds: 15) }
-            .buttonStyle(ChipButtonStyle(fill: Theme.line))
-            .accessibilityLabel("Add 15 seconds of rest")
-        // Ends the rest early so you can start the next set.
-        Button("Start set") { rest.stop() }
-            .buttonStyle(ChipButtonStyle(fill: Theme.line))
-            .accessibilityLabel("Start next set")
+/// The bar under the countdown. Also watches the rest clock itself.
+private struct RestProgressBar: View {
+    @ObservedObject var clock: RestClock
+    @EnvironmentObject private var rest: RestTimer
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.line)
+                Capsule().fill(Theme.volt).frame(width: proxy.size.width * rest.progress)
+            }
+        }
+        .frame(height: 6)
+        .accessibilityHidden(true)
     }
 }
 

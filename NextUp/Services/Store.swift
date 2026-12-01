@@ -23,6 +23,20 @@ enum Store {
         return result
     }
 
+    /// Remember a rest length for these exercises, chosen with Set rest on the timer. 0 goes back to the usual rest.
+    static func setRest(_ seconds: Int, for exerciseIDs: [String], context: ModelContext) {
+        let all = (try? context.fetch(FetchDescriptor<ExercisePrefs>())) ?? []
+        for id in Set(exerciseIDs) {
+            if let existing = all.first(where: { $0.exerciseID == id }) {
+                existing.restSeconds = max(0, seconds)
+            } else if seconds > 0 {
+                // repLow 0: this row sets only the rest, not a rep range.
+                context.insert(ExercisePrefs(exerciseID: id, repLow: 0, repHigh: 0, restSeconds: seconds))
+            }
+        }
+        try? context.save()
+    }
+
     // MARK: starting and editing a workout
 
     @discardableResult

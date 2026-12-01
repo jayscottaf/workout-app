@@ -15,7 +15,7 @@ enum RestSetting {
     }
 
     /// The lengths offered by Set rest on the timer.
-    static let timerChoices = [30, 45, 60, 90, 120, 150, 180, 240, 300]
+    static let timerChoices = [30, 45, 60, 90, 120, 180, 240, 300]
 
     /// The rest you chose for this exercise with Set rest, if any.
     static func custom(_ exerciseID: String, in prefs: [ExercisePrefs]) -> Int? {

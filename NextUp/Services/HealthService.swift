@@ -62,22 +62,39 @@ final class HealthService: ObservableObject {
 
     var isAvailable: Bool { HKHealthStore.isHealthDataAvailable() }
 
+    /// Everything the phone app reads, each with a use: workouts for cardio, body weight for
+    /// Progress and Settings, and the distances for miles on runs, walks, rides and swims.
+    /// (Heart rate and active energy are asked for by the Watch app, for its live workout screen.)
+    static let readTypes: Set<HKObjectType> = [
+        HKObjectType.workoutType(),
+        HKQuantityType(.bodyMass),
+        HKQuantityType(.distanceWalkingRunning),
+        HKQuantityType(.distanceCycling),
+        HKQuantityType(.distanceSwimming),
+    ]
+    static let shareTypes: Set<HKSampleType> = [HKObjectType.workoutType()]
+
+    private var askedForNewTypes = false
+
+    /// When an update adds a data type the person hasn't been asked about yet, Apple's sheet
+    /// shows just the new ones. Ask once per launch, only for someone who already connected.
+    private func askForNewTypesIfNeeded() async {
+        guard !askedForNewTypes else { return }
+        askedForNewTypes = true
+        let status = try? await store.statusForAuthorizationRequest(toShare: Self.shareTypes, read: Self.readTypes)
+        if status == .shouldRequest {
+            try? await store.requestAuthorization(toShare: Self.shareTypes, read: Self.readTypes)
+        }
+    }
+
     /// Shows Apple's permission sheet (only the first time), then loads data.
     func connect() async {
         guard isAvailable else {
             lastError = "Apple Health is not available on this device."
             return
         }
-        let read: Set<HKObjectType> = [
-            HKObjectType.workoutType(),
-            HKQuantityType(.bodyMass),
-            HKQuantityType(.distanceWalkingRunning),
-            HKQuantityType(.distanceCycling),
-            HKQuantityType(.distanceSwimming),
-        ]
-        let share: Set<HKSampleType> = [HKObjectType.workoutType()]
         do {
-            try await store.requestAuthorization(toShare: share, read: read)
+            try await store.requestAuthorization(toShare: Self.shareTypes, read: Self.readTypes)
             connected = true
             UserDefaults.standard.set(true, forKey: Self.connectedKey)
             lastError = nil
@@ -89,6 +106,7 @@ final class HealthService: ObservableObject {
 
     func refresh() async {
         guard connected, isAvailable else { return }
+        await askForNewTypesIfNeeded()
         checkSaving()
         if let items = try? await fetchCardio() { cardio = items }
         // Reading turned off in Health returns nothing rather than an error, so clear what was shown.

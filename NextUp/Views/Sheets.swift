@@ -401,7 +401,7 @@ struct HealthFixSteps: View {
             Text("1. Open the Health app")
             Text("2. Tap your picture at the top right")
             Text("3. Tap Apps, then Next Up")
-            Text("4. Tap Turn On All, or pick the ones you want")
+            Text("4. Tap Turn On All, or Change Access to pick")
         }
         .font(.subheadline)
         .accessibilityElement(children: .combine)

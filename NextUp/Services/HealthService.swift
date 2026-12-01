@@ -30,12 +30,34 @@ final class HealthService: ObservableObject {
     @Published var bodyWeightDate: Date?
     @Published var connected: Bool
     @Published var lastError: String?
+    /// True when the person allowed Next Up to save workouts. Apple tells apps this, but never
+    /// whether reading was allowed (a turned-off read just looks like no data).
+    @Published var savingAllowed = false
+
+    /// What the Apple Health rows should say.
+    enum Access { case notConnected, nothingOn, on }
+
+    var access: Access {
+        guard connected else { return .notConnected }
+        if !savingAllowed && cardio.isEmpty && bodyWeight == nil { return .nothingOn }
+        return .on
+    }
+
+    /// Opens the Health app, where Health > your picture > Apps > Next Up has the switches.
+    /// iOS shows its permission sheet only once, so this is the only way to change them later.
+    static let healthAppURL = URL(string: "x-apple-health://")!
 
     private let store = HKHealthStore()
     private static let connectedKey = "healthConnected"
 
     init() {
         connected = UserDefaults.standard.bool(forKey: Self.connectedKey)
+        checkSaving()
+    }
+
+    private func checkSaving() {
+        guard isAvailable else { savingAllowed = false; return }
+        savingAllowed = store.authorizationStatus(for: HKObjectType.workoutType()) == .sharingAuthorized
     }
 
     var isAvailable: Bool { HKHealthStore.isHealthDataAvailable() }
@@ -67,17 +89,23 @@ final class HealthService: ObservableObject {
 
     func refresh() async {
         guard connected, isAvailable else { return }
+        checkSaving()
         if let items = try? await fetchCardio() { cardio = items }
+        // Reading turned off in Health returns nothing rather than an error, so clear what was shown.
         if let sample = try? await fetchLatestWeight() {
             bodyWeight = sample.quantity.doubleValue(for: .pound())
             bodyWeightDate = sample.endDate
+        } else {
+            bodyWeight = nil
+            bodyWeightDate = nil
         }
     }
 
     /// Save a finished lifting session to Apple Health as a strength training workout.
     /// A session this app already saved with the same start time (finished, then reopened) is replaced.
     func saveLifting(start: Date, end: Date) async -> Bool {
-        guard connected, isAvailable, end > start else { return false }
+        checkSaving()
+        guard connected, isAvailable, savingAllowed, end > start else { return false }
         await removeSavedLifting(startingAt: start)
         let configuration = HKWorkoutConfiguration()
         configuration.activityType = .traditionalStrengthTraining

@@ -213,11 +213,26 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    if health.connected {
+                    if health.access == .nothingOn {
+                        Label("Nothing is turned on", systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(Theme.amber)
+                            .accessibilityIdentifier("healthNothingOn")
+                        Text("Next Up can't see your cardio or body weight, or save your lifting. Apple only asks once, so switch these on in the Health app.")
+                            .font(.subheadline)
+                        HealthFixSteps()
+                    } else if health.connected {
                         Label("Connected", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.volt)
-                        if let weight = health.bodyWeight {
-                            LabeledContent("Body weight", value: Fmt.lb(weight))
+                        LabeledContent("Body weight", value: health.bodyWeight.map { Fmt.lb($0) } ?? "None found")
+                        LabeledContent("Cardio workouts",
+                                       value: health.cardio.isEmpty ? "None found" : "\(health.cardio.count) found")
+                        LabeledContent("Saves your lifting", value: health.savingAllowed ? "On" : "Off")
+                        NavigationLink("Change what Next Up can use") {
+                            Form { Section { HealthFixSteps() } footer: {
+                                Text("Apple doesn't tell apps which reading switches are on. If body weight or cardio says None found but you have some in Health, switch that type on for Next Up.")
+                            } }
+                            .navigationTitle("Apple Health")
                         }
+                        .accessibilityIdentifier("healthChange")
                     } else if health.isAvailable {
                         Button("Connect Apple Health") { Task { await health.connect() } }
                     } else {
@@ -371,5 +386,27 @@ struct RepRangeList: View {
             context.insert(ExercisePrefs(exerciseID: exercise.id, repLow: low, repHigh: high))
         }
         try? context.save()
+    }
+}
+
+
+/// Short steps to the Health app switches for Next Up, with a button that opens Health.
+/// iOS shows its permission sheet only once, so after that this is the only way to change them.
+struct HealthFixSteps: View {
+    @EnvironmentObject private var health: HealthService
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("1. Open the Health app")
+            Text("2. Tap your picture at the top right")
+            Text("3. Tap Apps, then Next Up")
+            Text("4. Tap Turn On All, or pick the ones you want")
+        }
+        .font(.subheadline)
+        .accessibilityElement(children: .combine)
+        Button("Open the Health app") { openURL(HealthService.healthAppURL) }
+            .accessibilityIdentifier("openHealth")
+        Button("Check again") { Task { await health.refresh() } }
     }
 }

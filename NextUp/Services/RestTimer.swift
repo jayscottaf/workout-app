@@ -37,19 +37,31 @@ enum RestSetting {
     }
 }
 
+/// The seconds left in a rest, updated four times a second. Only the countdown text and its bar watch this,
+/// so the rest of the workout screen (and an open Set rest menu) isn't redrawn on every tick.
+@MainActor
+final class RestClock: ObservableObject {
+    @Published var remaining: TimeInterval = 0
+}
+
 /// The automatic rest countdown that starts when a set is logged.
 @MainActor
 final class RestTimer: ObservableObject {
     /// One countdown for the whole app, shared with the Apple Watch.
     static let shared = RestTimer()
 
-    @Published private(set) var remaining: TimeInterval = 0
+    /// Not published: views showing the seconds watch `clock` instead.
+    private(set) var remaining: TimeInterval = 0 {
+        didSet { if clock.remaining != remaining { clock.remaining = remaining } }
+    }
+    let clock = RestClock()
     @Published private(set) var total: TimeInterval = 0
     /// The exercises this rest follows (two for a superset), so Set rest knows which one to remember the time for.
     /// Empty when the rest was started on the Watch.
     @Published private(set) var exerciseIDs: [String] = []
 
-    private var endDate: Date?
+    /// Published so the screen updates when a rest starts, ends or changes length.
+    @Published private var endDate: Date?
     private var timer: Timer?
     private let notificationID = "rest-timer"
     /// UI tests and screenshots skip the notification permission prompt.

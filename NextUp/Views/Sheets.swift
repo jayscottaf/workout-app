@@ -410,3 +410,26 @@ struct HealthFixSteps: View {
         Button("Check again") { Task { await health.refresh() } }
     }
 }
+
+/// Opened from the Today card when nothing is switched on, so the steps are one tap away.
+struct HealthFixSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var health: HealthService
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text("Next Up can't see your cardio or body weight, or save your lifting. Apple only asks once, so switch these on in the Health app.")
+                        .font(.subheadline)
+                    HealthFixSteps()
+                }
+            }
+            .navigationTitle("Turn on Apple Health")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            // Close by itself once something is switched on and the person comes back.
+            .onChange(of: health.access) { _, access in if access != .nothingOn { dismiss() } }
+        }
+    }
+}

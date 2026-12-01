@@ -22,6 +22,7 @@ struct TodayView: View {
     @State private var extras: [String] = []
     @State private var dayOverride: DayType?
     @State private var showSettings = false
+    @State private var showHealthFix = false
     @State private var showRoutine = false
     @State private var equipmentGym: Gym?
     @ObservedObject private var routine = RoutineStore.shared
@@ -77,6 +78,7 @@ struct TodayView: View {
         }
         .screen()
         .sheet(isPresented: $showSettings) { SettingsView() }
+        .sheet(isPresented: $showHealthFix) { HealthFixSheet() }
         .sheet(isPresented: $showRoutine) { RoutineSheet() }
         .sheet(item: $equipmentGym) { item in GymEquipmentSheet(gym: item) }
         .sheet(isPresented: $showRecap) { RecapSheet(month: previousMonth) }
@@ -585,7 +587,30 @@ struct TodayView: View {
 
     @ViewBuilder
     private var cardioCard: some View {
-        if health.connected {
+        if health.access == .nothingOn {
+            // Connected, but every switch was left off on Apple's sheet: point to the fix.
+            Button { showHealthFix = true } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "heart.slash.fill")
+                        .scaledFont(16, weight: .bold)
+                        .foregroundStyle(Theme.amber)
+                        .frame(width: 40, height: 40)
+                        .background(Theme.amberDim, in: Circle())
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Apple Health is switched off").scaledFont(15, weight: .bold)
+                        Text("Tap to see how to turn it on")
+                            .scaledFont(13)
+                            .foregroundStyle(Theme.muted)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").foregroundStyle(Theme.muted)
+                }
+                .card(padding: 14)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("healthOffCard")
+        } else if health.connected {
             HStack(spacing: 12) {
                 Image(systemName: health.cardio.first?.kind.symbol ?? "figure.run")
                     .scaledFont(17, weight: .bold)

@@ -167,6 +167,90 @@ final class MarketingShotsTests: XCTestCase {
         }
     }
 
+    /// Second half: Smith machine plates, summary, progress, gyms. Starts fresh so the first half can't block it.
+    @MainActor
+    func testMarketingShots2() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demoData"]
+        app.launch()
+        guard app.buttons["startWorkout"].waitForExistence(timeout: 30) else { return }
+        app.buttons["startWorkout"].tap()
+        guard app.buttons["logSet"].waitForExistence(timeout: 10) else { return }
+        app.buttons["logSet"].tap()
+        if app.buttons["setRest"].waitForExistence(timeout: 3) { app.endRest() }
+        app.buttons["logSet"].tap()
+        if app.buttons["setRest"].waitForExistence(timeout: 3) { app.endRest() }
+
+        // Smith machine: plates per side and the bar weight.
+        app.buttons["addMenu"].tap()
+        if app.buttons["Add an exercise"].waitForExistence(timeout: 3) {
+            app.buttons["Add an exercise"].tap()
+            let field = app.textFields["exerciseSearch"]
+            if field.waitForExistence(timeout: 5) {
+                field.tap(); field.typeText("smith front squat\n")
+                sleep(1)
+                let smith = app.buttons["add-smith_front_squat"]
+                if smith.waitForExistence(timeout: 5) {
+                    if !smith.isHittable { app.swipeDown() }
+                    smith.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                    sleep(2)
+                    shot("m17-after-add")
+                }
+            }
+        }
+        if app.textFields["exerciseSearch"].exists { app.swipeDown(velocity: .fast); sleep(1) }
+        // Open the Smith exercise if it isn't the current one.
+        for _ in 0..<8 where !app.otherElements["platesLine"].exists && !app.buttons["smithBarMenu"].exists {
+            let name = app.staticTexts["Smith machine front squat"].firstMatch
+            if name.exists && name.isHittable { name.tap(); sleep(1); break }
+            app.swipeUp()
+        }
+        sleep(1)
+        shot("m17-smith")
+        if app.buttons["smithBarMenu"].exists {
+            app.buttons["smithBarMenu"].tap(); sleep(1)
+            shot("m18-smith-bar-menu")
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap(); sleep(1)
+        }
+        for _ in 0..<4 where !app.buttons["finishWorkout"].isHittable { app.swipeDown() }
+
+        // Finish: summary with muscles worked.
+        if app.buttons["finishWorkout"].exists {
+            app.buttons["finishWorkout"].tap()
+            let confirm = app.buttons["Finish workout"]
+            if confirm.waitForExistence(timeout: 3) { confirm.tap() }
+            if app.buttons["summaryDone"].waitForExistence(timeout: 10) {
+                sleep(1)
+                shot("m20-summary")
+                app.swipeUp(); sleep(1)
+                shot("m21-summary-more")
+                app.swipeUp(); sleep(1)
+                shot("m22-summary-more2")
+                app.buttons["summaryDone"].tap()
+            }
+        }
+        if app.buttons["startWorkout"].waitForExistence(timeout: 10) {
+            sleep(1)
+            shot("m23-today-after")
+        }
+
+        app.tabBars.buttons["Progress"].tap()
+        if app.staticTexts["ESTIMATED STRENGTH"].waitForExistence(timeout: 10) {
+            sleep(1)
+            shot("m30-progress")
+            for i in 1...4 { app.swipeUp(); sleep(1); shot("m3\(i)-progress-more") }
+        }
+
+        app.tabBars.buttons["Gyms"].tap(); sleep(2)
+        shot("m40-gyms")
+        if app.buttons["Iron Works"].exists {
+            app.buttons["Iron Works"].tap(); sleep(1)
+            shot("m41-gym-detail")
+            app.swipeUp(); sleep(1)
+            shot("m42-gym-detail-more")
+        }
+    }
+
     private func shot(_ name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name

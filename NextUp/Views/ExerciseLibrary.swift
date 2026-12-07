@@ -9,6 +9,8 @@ struct AddExerciseSheet: View {
     let excluded: Set<String>
     /// Exercises already in the workout or day, in order, to warn about ones that do the same job.
     var current: [String] = []
+    /// Opened from a muscle part with nothing today (for example Brachialis): exercises for it come first.
+    var focus: MusclePart? = nil
     let onPick: (ExerciseDef) -> Void
 
     @Query(sort: \Workout.startedAt, order: .reverse) private var workouts: [Workout]
@@ -73,6 +75,9 @@ struct AddExerciseSheet: View {
 
     @ViewBuilder
     private var home: some View {
+        if let focus {
+            focusSection(focus)
+        }
         let recent = Planner.recentlyUsed(history: Store.history(workouts), gym: gym?.info, excluding: excluded, limit: 8)
         if !recent.isEmpty {
             RecentlyUsedSection(recent: recent, gym: gym, current: current, onPick: onPick)
@@ -109,6 +114,26 @@ struct AddExerciseSheet: View {
         .scaledFont(14, weight: .semibold)
         .foregroundStyle(Theme.volt)
         .buttonStyle(.plain)
+    }
+
+    /// "For your brachialis": what this gym has for that part, ones you have done first.
+    private func focusSection(_ part: MusclePart) -> some View {
+        let name = MuscleParts.label(part.name, of: part.muscle).lowercased()
+        let options = MuscleParts.exercises(for: part, gym: gym?.info, history: Store.history(workouts), excluding: excluded)
+        return VStack(alignment: .leading, spacing: 8) {
+            CapsLabel("For your \(name)")
+            if options.isEmpty {
+                Text(gym.map { "Nothing ticked at \($0.name) works the \(name). Search or browse below." }
+                     ?? "Nothing works the \(name) yet. Search or browse below.")
+                    .scaledFont(14)
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                LibraryRows(exercises: Array(options.prefix(10)), gym: gym, current: current, onPick: onPick, idPrefix: "focus")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("focusSection")
     }
 
     private func count(_ group: MuscleGroup) -> Int {

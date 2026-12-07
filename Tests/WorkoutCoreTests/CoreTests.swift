@@ -87,7 +87,7 @@ final class ProgressionTests: XCTestCase {
     func testLayoffStartsAboutTenPercentLighter() {
         let s = suggest([session(16, 120, [10, 10, 9])])
         XCTAssertEqual(s.kind, .layoff)
-        XCTAssertEqual(s.targets.map(\.weight), [105, 105, 105]) // 108 rounded down to a real 5 lb step
+        XCTAssertEqual(s.targets.map(\.weight), [110, 110, 110]) // 108 rounded to the nearest real 5 lb step
         XCTAssertTrue(s.explanation.contains("16 days"))
     }
 
@@ -103,6 +103,17 @@ final class ProgressionTests: XCTestCase {
         XCTAssertEqual(Progression.reduced(20, factor: 0.9, increment: 5), 15)
         XCTAssertEqual(Progression.reduced(5, factor: 0.9, increment: 5), 5)
         XCTAssertEqual(Progression.reduced(100, factor: 0.9, increment: 10), 90)
+    }
+
+    func testLayoffCutRoundsToNearestStepNotDown() {
+        // 130 × 0.9 = 117: nearest 10 lb step is 120 (rounding down gave 110, a 15% cut).
+        XCTAssertEqual(Progression.reduced(130, factor: 0.9, increment: 10), 120)
+        XCTAssertEqual(Progression.reduced(140, factor: 0.9, increment: 10), 130)
+    }
+
+    func testHintFollowsTheWeightOnScreen() {
+        let heavier = SetTarget(weight: 150, reps: 10, lastWeight: 140, lastReps: 11)
+        XCTAssertEqual(heavier.beatText, "Up from 140 × 11 · aim for 10 or more")
     }
 
     func testBodyweightProgressesByRepsOnly() {

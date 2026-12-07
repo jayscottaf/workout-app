@@ -168,10 +168,12 @@ enum Progression {
         return (value / increment).rounded() * increment
     }
 
-    /// About `factor` of the weight, rounded down to a real step, and always at least one step lighter.
+    /// About `factor` of the weight, rounded to the nearest real step, and always at least one step lighter.
+    /// Rounding to the nearest step (not down) keeps a 10% cut near 10% on machines with big steps:
+    /// 130 lb on 10 lb steps becomes 120, not 110.
     static func reduced(_ weight: Double, factor: Double, increment: Double) -> Double {
         guard weight > 0, increment > 0 else { return weight }
-        let rounded = ((weight * factor) / increment + 1e-9).rounded(.down) * increment
+        let rounded = ((weight * factor) / increment).rounded() * increment
         let atLeastOneStepDown = min(rounded, weight - increment)
         return max(min(increment, weight), atLeastOneStepDown)
     }

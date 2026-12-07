@@ -648,6 +648,12 @@ struct LoggingView: View {
         return "+\(extra) rep\(extra == 1 ? "" : "s")"
     }
 
+    /// "140 × 11" (or "11 reps" for body weight): what this set was last time.
+    private func lastTimeText(_ set: SetEntry) -> String? {
+        guard let lastWeight = set.lastWeight, let lastReps = set.lastReps else { return nil }
+        return lastWeight > 0 ? "\(Fmt.weight(lastWeight)) × \(lastReps)" : "\(lastReps) reps"
+    }
+
     private func pendingRow(_ set: SetEntry, entry: ExerciseEntry) -> some View {
         HStack(spacing: 14) {
             Text("\(set.index + 1)")
@@ -656,13 +662,23 @@ struct LoggingView: View {
             Text("\(weightText(set.weight, entry: entry)) × \(set.reps)")
                 .scaledFont(20, weight: .bold, design: .rounded)
                 .monospacedDigit()
-            Spacer(minLength: 0)
-            Text(set.lastReps == nil ? "up next" : "target")
-                .scaledFont(13)
+            Spacer(minLength: 8)
+            // What this same set was last time, so you know what to beat before you get to it.
+            if let last = lastTimeText(set) {
+                ViewThatFits(in: .horizontal) {
+                    Text("Last \(last)")
+                    Text(last)
+                }
+                .scaledFont(13, weight: .semibold)
+                .lineLimit(1)
+            } else {
+                Text("up next")
+                    .scaledFont(13)
+            }
         }
         .foregroundStyle(Theme.muted)
         .padding(.horizontal, 16)
-        .frame(height: 56)
+        .frame(minHeight: 56)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .accessibilityElement(children: .combine)
     }
@@ -672,7 +688,8 @@ struct LoggingView: View {
             HStack {
                 CapsLabel("Set \(set.index + 1)", color: Theme.volt)
                 Spacer()
-                Text(set.target.beatText)
+                // Compare what is on screen now, not the original plan, so the line never says "lighter" over a heavier weight.
+                Text(SetTarget(weight: set.weight, reps: set.reps, lastWeight: set.lastWeight, lastReps: set.lastReps).beatText)
                     .scaledFont(13)
                     .foregroundStyle(Theme.muted)
                     .multilineTextAlignment(.trailing)

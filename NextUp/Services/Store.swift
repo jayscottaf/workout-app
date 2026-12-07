@@ -117,6 +117,18 @@ enum Store {
         try? context.save()
     }
 
+    /// Take an exercise out of a workout in progress, with any sets logged on it.
+    /// Only this workout changes: the saved routine keeps the exercise.
+    static func remove(_ entry: ExerciseEntry, from workout: Workout, context: ModelContext) {
+        if let group = entry.supersetID {
+            for other in workout.allEntries where other.supersetID == group { other.supersetID = nil }
+        }
+        workout.entries?.removeAll { $0.id == entry.id }
+        context.delete(entry)
+        for (order, other) in workout.sortedEntries.enumerated() { other.order = order }
+        try? context.save()
+    }
+
     /// "Do it later": move an exercise to the end of the workout, for when its machine is busy.
     /// Pair two exercises as a superset: `partner` moves to right after `entry`, and their sets alternate.
     static func superset(_ entry: ExerciseEntry, with partner: ExerciseEntry, in workout: Workout, context: ModelContext) {

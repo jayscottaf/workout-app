@@ -10,6 +10,8 @@ struct PlannedExercise {
     var historyKey: String
     var range: ClosedRange<Int>
     var increment: Double
+    /// Where the weight stack starts (see `StackGrid`), 0 for most.
+    var start: Double = 0
     var restSeconds: Int
     var suggestion: Suggestion
 }
@@ -129,11 +131,12 @@ enum Planner {
         let key = HistoryKey.make(exerciseID: exercise.id, equipment: equipment)
         let range = rangeOverrides[exercise.id] ?? exercise.range
         let increment = equipment?.increment ?? exercise.equipmentType.step
-        let suggestion = Progression.suggest(sessions: history.sessions(for: key), range: range, increment: increment,
+        let start = equipment?.start ?? 0
+        let suggestion = Progression.suggest(sessions: history.sessions(for: key), range: range, increment: increment, start: start,
                                              starterWeight: exercise.starterWeight, bodyweight: exercise.isBodyweight,
                                              setCount: quick ? 2 : nil, now: now)
         return PlannedExercise(exercise: exercise, slotID: slotID, equipment: equipment, historyKey: key, range: range,
-                               increment: increment, restSeconds: quick ? 60 : exercise.restSeconds, suggestion: suggestion)
+                               increment: increment, start: start, restSeconds: quick ? 60 : exercise.restSeconds, suggestion: suggestion)
     }
 
     /// Rough length in minutes: about 40 seconds per set plus rest, and a minute to change stations.

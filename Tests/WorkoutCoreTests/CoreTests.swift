@@ -770,3 +770,58 @@ final class RecentlyUsedTests: XCTestCase {
     }
 }
 
+
+/// Stacks marked 2.5, 7.5, 12.5 … (5 lb steps that start at 2.5).
+final class StackStartTests: XCTestCase {
+
+    func testPlusAndMinusLandOnTheStacksRealWeights() {
+        XCTAssertEqual(StackGrid.up(22.5, step: 5, start: 2.5), 27.5)
+        XCTAssertEqual(StackGrid.down(22.5, step: 5, start: 2.5), 17.5)
+        // A suggestion that was off the stack moves onto it.
+        XCTAssertEqual(StackGrid.up(20, step: 5, start: 2.5), 22.5)
+        XCTAssertEqual(StackGrid.down(20, step: 5, start: 2.5), 17.5)
+        // Never below the top plate, and empty goes straight to it.
+        XCTAssertEqual(StackGrid.down(2.5, step: 5, start: 2.5), 2.5)
+        XCTAssertEqual(StackGrid.up(0, step: 5, start: 2.5), 2.5)
+        // A start of a whole step or more is the same stack.
+        XCTAssertEqual(StackGrid.up(22.5, step: 5, start: 7.5), 27.5)
+    }
+
+    func testWithoutAStartPlusAndMinusWorkAsBefore() {
+        XCTAssertEqual(StackGrid.up(137, step: 5), 142)
+        XCTAssertEqual(StackGrid.down(137, step: 5), 132)
+        XCTAssertEqual(StackGrid.down(3, step: 5), 0)
+        XCTAssertEqual(StackGrid.up(22.5, step: 5, start: 5), 27.5)
+    }
+
+    func testStartChoicesFollowTheStep() {
+        XCTAssertEqual(StackGrid.startChoices(step: 5, smallest: 2.5), [0, 2.5])
+        XCTAssertEqual(StackGrid.startChoices(step: 10, smallest: 2.5), [0, 2.5, 5, 7.5])
+        XCTAssertEqual(StackGrid.startChoices(step: 2.5, smallest: 2.5), [0])
+        XCTAssertEqual(StackGrid.chosenStart(step: 5, start: 7.5, smallest: 2.5), 2.5)
+        XCTAssertEqual(StackGrid.preview(step: 5, start: 2.5, format: { String($0) }), "2.5, 7.5, 12.5 …")
+        XCTAssertEqual(StackGrid.preview(step: 5, start: 0, format: { String(Int($0)) }), "5, 10, 15 …")
+    }
+
+    func testMovingUpStaysOnTheStack() {
+        let up = Progression.suggest(sessions: [session(3, 22.5, [12, 12, 12])], range: 8...12, increment: 5, start: 2.5,
+                                     starterWeight: 30, bodyweight: false, now: now)
+        XCTAssertEqual(up.kind, .increase)
+        XCTAssertEqual(up.targets.map(\.weight), [27.5, 27.5, 27.5])
+    }
+
+    func testLayoffAndFirstTimeStayOnTheStack() {
+        let layoff = Progression.suggest(sessions: [session(20, 42.5, [10, 10, 10])], range: 8...12, increment: 5, start: 2.5,
+                                         starterWeight: 30, bodyweight: false, now: now)
+        XCTAssertEqual(layoff.kind, .layoff)
+        XCTAssertEqual(layoff.targets[0].weight, 37.5)
+        XCTAssertEqual(Progression.reduced(2.5, factor: 0.9, increment: 5, start: 2.5), 2.5)
+        let first = Progression.suggest(sessions: [], range: 8...12, increment: 5, start: 2.5,
+                                        starterWeight: 30, bodyweight: false, now: now)
+        XCTAssertEqual(first.targets[0].weight, 32.5)
+    }
+
+    func testWarmUpsUseTheStacksWeights() {
+        XCTAssertEqual(WarmUp.sets(target: 52.5, step: 5, start: 2.5).map(\.weight), [27.5, 37.5, 42.5])
+    }
+}

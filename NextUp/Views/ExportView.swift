@@ -89,6 +89,7 @@ extension Store {
                 entry.repLow = def.repLow
                 entry.repHigh = def.repHigh
                 entry.increment = equipment?.increment ?? def.equipmentType.step
+                entry.stackStart = equipment?.stackStart
                 entry.restSeconds = def.restSeconds
                 entry.explanation = "Imported from \(source.rawValue)."
                 for (index, done) in imported.sets.enumerated() {

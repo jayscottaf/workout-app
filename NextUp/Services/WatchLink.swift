@@ -105,6 +105,7 @@ final class WatchLink: NSObject, ObservableObject {
                 entries: active.sortedEntries.map { entry in
                     WatchEntry(id: entry.id, name: entry.name, restSeconds: RestSetting.seconds(for: entry, prefs: prefs),
                                increment: entry.increment, isBodyweight: entry.isBodyweight, bar: entry.plateBar,
+                               stackStart: entry.stackStart,
                                sets: entry.sortedSets.map { set in
                                    WatchSet(id: set.id, index: set.index, weight: set.weight, reps: set.reps,
                                             lastWeight: set.lastWeight, lastReps: set.lastReps,

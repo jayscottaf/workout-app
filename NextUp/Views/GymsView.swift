@@ -180,7 +180,7 @@ struct GymsView: View {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.name).scaledFont(16, weight: .semibold)
-                                Text("\(item.type?.loading ?? "Equipment") · \(Fmt.lb(item.increment)) steps")
+                                Text("\(item.type?.loading ?? "Equipment") · \(Fmt.lb(item.increment)) steps\(item.stackOffset > 0 ? " from \(Fmt.weight(item.stackOffset))" : "")")
                                     .scaledFont(13)
                                     .foregroundStyle(Theme.muted)
                             }
@@ -349,6 +349,22 @@ struct EquipmentEditSheet: View {
                     Text(equipment.type?.category == .machine
                          ? "This machine keeps its own history, because the same number on a different machine is not the same effort."
                          : "Free weights share one history across all your gyms. Only the step size is specific to this gym.")
+                }
+                if equipment.type?.category == .machine, equipment.typeID != "smith",
+                   StackGrid.startChoices(step: equipment.increment, smallest: Units.stepChoices().first ?? 0).count > 1 {
+                    Section {
+                        Picker("Stack goes", selection: Binding(
+                            get: { StackGrid.chosenStart(step: equipment.increment, start: equipment.stackStart ?? 0,
+                                                         smallest: Units.stepChoices().first ?? 0) },
+                            set: { equipment.stackStart = $0 > 0 ? $0 : nil })) {
+                            ForEach(StackGrid.startChoices(step: equipment.increment, smallest: Units.stepChoices().first ?? 0), id: \.self) { start in
+                                Text(StackGrid.preview(step: equipment.increment, start: start, format: Fmt.weight)).tag(start)
+                            }
+                        }
+                        .accessibilityIdentifier("stackStartPicker")
+                    } footer: {
+                        Text("Some stacks are marked 2.5, 7.5, 12.5 and so on. Pick the numbers on this one so + and − and the suggestions land on real plates.")
+                    }
                 }
                 if equipment.typeID == "smith" {
                     Section {

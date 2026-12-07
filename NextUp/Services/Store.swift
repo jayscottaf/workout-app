@@ -64,6 +64,7 @@ enum Store {
     private static func configure(_ entry: ExerciseEntry, with planned: PlannedExercise, context: ModelContext) {
         entry.exerciseID = planned.exercise.id
         entry.slotID = planned.slotID
+        entry.isExtra = planned.isExtra
         entry.equipmentID = planned.equipment?.id
         entry.equipmentName = planned.equipment?.name ?? planned.exercise.equipmentType.name
         entry.historyKey = planned.historyKey
@@ -89,8 +90,9 @@ enum Store {
     /// Add an extra exercise to the end of a workout in progress.
     static func add(_ exercise: ExerciseDef, to workout: Workout, gym: Gym?, history: History,
                     overrides: [String: ClosedRange<Int>], context: ModelContext) {
-        let planned = Planner.planExercise(exercise, slotID: nil, gym: gym?.info, history: history,
+        var planned = Planner.planExercise(exercise, slotID: nil, gym: gym?.info, history: history,
                                            rangeOverrides: overrides, quick: workout.isQuick)
+        planned.isExtra = true
         let order = (workout.allEntries.map(\.order).max() ?? -1) + 1
         addEntry(planned, order: order, to: workout, context: context)
         try? context.save()
@@ -105,6 +107,8 @@ enum Store {
             context.delete(set)
         }
         if entry.completedSets.isEmpty {
+            // A swapped extra is still an extra.
+            planned.isExtra = entry.isExtra
             configure(entry, with: planned, context: context)
         } else {
             // Keep what was logged on the old exercise, and continue on the new one right after it.

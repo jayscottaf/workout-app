@@ -14,6 +14,8 @@ struct PlannedExercise {
     var start: Double = 0
     var restSeconds: Int
     var suggestion: Suggestion
+    /// Added by you on top of the routine. Done at a gym, it comes back the next time you do that day there.
+    var isExtra = false
 }
 
 struct SwapOption {
@@ -90,6 +92,16 @@ enum Planner {
                                         excluding: Set(result.map(\.exercise.id))) else { continue }
             result.append(planExercise(exercise, slotID: slotID, gym: gym, history: history,
                                        rangeOverrides: rangeOverrides, quick: quick, now: now))
+        }
+        // Extras you added and did last time on this day at this gym come back, after the routine's exercises.
+        if !quick {
+            for id in history.lastExtras(dayID: day.id, gymID: gym?.id) where !result.contains(where: { $0.exercise.id == id }) {
+                guard !ExerciseCatalog.isRetired(id), let exercise = ExerciseCatalog.exercise(id), isAvailable(exercise, gym: gym) else { continue }
+                var planned = planExercise(exercise, slotID: nil, gym: gym, history: history,
+                                           rangeOverrides: rangeOverrides, quick: quick, now: now)
+                planned.isExtra = true
+                result.append(planned)
+            }
         }
         if includeAbs {
             result += absPlan(quick: quick, gym: gym, history: history, rangeOverrides: rangeOverrides, now: now,

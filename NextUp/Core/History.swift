@@ -30,6 +30,8 @@ struct EntryRecord {
     var historyKey: String
     var slotID: String?
     var sets: [SetRecord]
+    /// Added by you on top of the routine (see `PlannedExercise.isExtra`).
+    var isExtra = false
 }
 
 struct WorkoutRecord {
@@ -134,6 +136,13 @@ struct History {
             }
         }
         return result
+    }
+
+    /// Exercises you added and did the last time you did this day at this gym, in order.
+    /// Not doing one (or removing it) that time means it stops coming back.
+    func lastExtras(dayID: String, gymID: UUID?) -> [String] {
+        guard let last = workouts.first(where: { $0.day?.id == dayID && $0.gymID == gymID && $0.totalSets > 0 }) else { return [] }
+        return last.entries.filter { $0.isExtra && !$0.sets.isEmpty }.map(\.exerciseID)
     }
 
     /// What was done most recently for a routine slot at a given gym (so a swap sticks per gym).

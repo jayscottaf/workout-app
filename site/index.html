@@ -84,6 +84,13 @@
   .pill{display:inline-block;margin-top:12px;font-size:13px;font-weight:800;color:var(--volt);background:var(--volt-dim);padding:4px 10px;border-radius:999px}
   .pill.blue{color:var(--blue);background:#16263A}
 
+  /* gallery */
+  .gallery{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin-top:40px}
+  .gallery figure{margin:0;text-align:center}
+  .gallery .phone{width:100%;max-width:260px}
+  .gallery figcaption{margin-top:14px;color:var(--muted);font-weight:700}
+  .video-card:has(.portrait){max-width:420px;margin:0 auto}
+
   /* split */
   .split{display:grid;grid-template-columns:.9fr 1.1fr;gap:48px;align-items:center}
   .checks{list-style:none;padding:0;margin:0;display:grid;gap:14px}
@@ -113,6 +120,10 @@
     .lede{margin-left:auto;margin-right:auto}
     .cta-row{justify-content:center}
     .grid{grid-template-columns:1fr 1fr}
+    .gallery{grid-template-columns:repeat(3,1fr);gap:10px}
+    .gallery .phone{padding:5px;border-radius:24px}
+    .gallery .phone img{border-radius:20px}
+    .gallery figcaption{font-size:13px}
     .split .shot{order:-1}
     .beta{grid-template-columns:1fr;text-align:center;padding:40px 24px}
     .beta p{margin:0 auto}
@@ -157,10 +168,10 @@
       </div>
       <div class="phones">
         <div class="phone back" aria-hidden="true">
-          <picture><img src="/img/rest.webp" alt="" width="460" height="1000" loading="lazy"></picture>
+          <img src="/img/today.webp" alt="" width="460" height="1000" loading="lazy">
         </div>
         <div class="phone front">
-          <picture><img src="/img/workout.webp" alt="Next Up during a workout: Dumbbell bench press, set 1 at 35 lb for 12 reps, with last time's 35 × 11 shown to beat" width="460" height="1000"></picture>
+          <img src="/img/workout.webp" alt="Next Up during a workout: Dumbbell bench press, set 1 at 35 lb for 12 reps, with last time's 35 × 11 shown to beat" width="460" height="1000">
         </div>
       </div>
     </div>
@@ -169,10 +180,10 @@
   <section id="video">
     <div class="wrap">
       <h2 class="reveal">See it in a minute.</h2>
-      <p class="sub reveal">A quick walk through a real workout, from the first set to the streak.</p>
+      <p class="sub reveal">A one-minute walk through a real workout, from the first set to the streak.</p>
       <div class="video-card reveal">
         <!-- VIDEO: set data-src to an MP4 path (e.g. /video/next-up.mp4) or data-youtube to a YouTube id. Add class "portrait" for a 9:16 video. -->
-        <div class="video-frame" id="player" data-src="" data-poster="" data-youtube="">
+        <div class="video-frame portrait" id="player" data-src="/video/next-up.mp4" data-poster="/video/poster.webp" data-youtube="">
           <div class="video-soon">
             <div class="play"><svg width="28" height="28" viewBox="0 0 24 24" fill="#0A0C0B" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg></div>
             <p>Video coming soon</p>
@@ -220,6 +231,11 @@
           <span class="pill blue">watchOS app included</span>
         </article>
       </div>
+      <div class="gallery">
+        <figure class="reveal"><div class="phone"><img src="/img/today.webp" alt="Today screen: Chest and triceps is next up, with a weekly count and a 6-week streak" width="460" height="1000" loading="lazy"></div><figcaption>Today: what's next</figcaption></figure>
+        <figure class="reveal"><div class="phone"><img src="/img/progress.webp" alt="Progress screen: estimated strength for dumbbell bench press up 17 lb since Oct 26, and sets this week by muscle group" width="460" height="1000" loading="lazy"></div><figcaption>Progress you can see</figcaption></figure>
+        <figure class="reveal"><div class="phone"><img src="/img/gym.webp" alt="Gym equipment screen for Iron Works, with switches for dumbbells, barbell and plates, cable station and more" width="460" height="1000" loading="lazy"></div><figcaption>Each gym's own gear</figcaption></figure>
+      </div>
     </div>
   </section>
 
@@ -227,7 +243,7 @@
     <div class="wrap split">
       <div class="shot">
         <div class="phone reveal">
-          <picture><img src="/img/rest.webp" alt="Next Up after finishing an exercise: three sets logged with a new record and a rest timer counting down from 1:47" width="460" height="1000" loading="lazy"></picture>
+          <img src="/img/rest.webp" alt="Next Up mid-exercise: set 1 logged at 35 lb × 12, set 2 ready at 40 lb, and the rest timer counting down from 1:46 with a Set rest button" width="460" height="1000" loading="lazy">
         </div>
       </div>
       <div>
@@ -294,7 +310,8 @@
     p.innerHTML='<iframe src="https://www.youtube-nocookie.com/embed/'+encodeURIComponent(yt)+'?rel=0&playsinline=1&modestbranding=1" title="Next Up promo video" allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen loading="lazy"></iframe>';
   } else if(src){
     const v=document.createElement('video');
-    v.controls=true; v.playsInline=true; v.preload='metadata';
+    v.controls=true; v.playsInline=true; v.muted=true; v.loop=true; v.preload='metadata'; v.setAttribute('aria-label','Next Up promo video');
+    new IntersectionObserver((es,o)=>es.forEach(e=>{if(e.isIntersecting){v.play().catch(()=>{});o.disconnect();}}),{threshold:.5}).observe(p);
     if(p.dataset.poster) v.poster=p.dataset.poster;
     v.src=src; p.innerHTML=''; p.appendChild(v);
   }

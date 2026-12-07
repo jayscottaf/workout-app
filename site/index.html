@@ -65,14 +65,21 @@
   .sub{color:var(--muted);font-size:18px;max-width:52ch;margin:0 0 34px}
 
   /* video */
-  .video-card{background:var(--surface);border-radius:28px;padding:10px;box-shadow:0 0 0 1px var(--line) inset}
-  .video-frame{position:relative;border-radius:20px;overflow:hidden;background:#000;aspect-ratio:16/9}
-  .video-frame.portrait{aspect-ratio:9/16;max-width:380px;margin:0 auto}
-  .video-frame video,.video-frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
-  .video-soon{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:20px;background:radial-gradient(closest-side,rgba(200,240,74,.10),transparent),var(--surface2)}
-  .play{width:76px;height:76px;border-radius:50%;background:var(--volt);display:grid;place-items:center}
-  .play svg{margin-left:5px}
-  .video-soon p{margin:0;color:var(--muted);font-weight:700}
+  .player{position:relative;width:100%;max-width:360px;aspect-ratio:9/16;margin:0 auto;border-radius:36px;overflow:hidden;background:#000;
+    border:1px solid var(--line);box-shadow:0 0 0 8px #151917,0 0 0 9px var(--line),0 40px 80px -24px rgba(0,0,0,.75),0 0 120px -30px rgba(200,240,74,.25)}
+  .player video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;cursor:pointer}
+  .player .ctrls{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:center;gap:10px;padding:16px 14px 18px;
+    background:linear-gradient(to top,rgba(0,0,0,.55),transparent)}
+  .vbtn{display:inline-flex;align-items:center;gap:8px;font:inherit;font-size:15px;font-weight:800;border:0;border-radius:999px;padding:10px 16px;cursor:pointer;
+    background:rgba(21,25,23,.86);color:var(--text);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 0 0 1px rgba(255,255,255,.08) inset}
+  .vbtn.primary{background:var(--volt);color:var(--on-volt)}
+  .vbtn svg{width:18px;height:18px;flex:0 0 18px}
+  .vbtn:focus-visible{outline:3px solid var(--volt);outline-offset:2px}
+  .player .bigplay{position:absolute;inset:0;margin:auto;width:76px;height:76px;border-radius:50%;border:0;background:var(--volt);display:none;place-items:center;cursor:pointer}
+  .player.paused .bigplay{display:grid}
+  .player .bigplay svg{margin-left:5px}
+  #video{scroll-margin-top:62px}
+  @media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
 
   /* features */
   .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
@@ -89,7 +96,6 @@
   .gallery figure{margin:0;text-align:center}
   .gallery .phone{width:100%;max-width:260px}
   .gallery figcaption{margin-top:14px;color:var(--muted);font-weight:700}
-  .video-card:has(.portrait){max-width:420px;margin:0 auto}
 
   /* split */
   .split{display:grid;grid-template-columns:.9fr 1.1fr;gap:48px;align-items:center}
@@ -180,14 +186,20 @@
   <section id="video">
     <div class="wrap">
       <h2 class="reveal">See it in a minute.</h2>
-      <p class="sub reveal">A one-minute walk through a real workout, from the first set to the streak.</p>
-      <div class="video-card reveal">
-        <!-- VIDEO: set data-src to an MP4 path (e.g. /video/next-up.mp4) or data-youtube to a YouTube id. Add class "portrait" for a 9:16 video. -->
-        <div class="video-frame portrait" id="player" data-src="/video/next-up.mp4" data-poster="/video/poster.webp" data-youtube="">
-          <div class="video-soon">
-            <div class="play"><svg width="28" height="28" viewBox="0 0 24 24" fill="#0A0C0B" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg></div>
-            <p>Video coming soon</p>
-          </div>
+      <p class="sub reveal">A quick walk through a real workout, from the first set to the streak. Tap Unmute to hear it.</p>
+      <!-- VIDEO: the file is /video/next-up.mp4 with poster /video/poster.webp. Replace the files to update it. -->
+      <div class="player reveal" id="player">
+        <video id="promo" src="/video/next-up.mp4" poster="/video/poster.webp" autoplay muted loop playsinline preload="metadata" aria-label="Next Up promo video"></video>
+        <button class="bigplay" id="bigplay" type="button" aria-label="Play video"><svg width="28" height="28" viewBox="0 0 24 24" fill="#0A0C0B" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg></button>
+        <div class="ctrls">
+          <button class="vbtn primary" id="mute" type="button" aria-pressed="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="w" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" style="display:none"/><path class="x" d="M17 9.5l5 5M22 9.5l-5 5"/></svg>
+            <span>Unmute</span>
+          </button>
+          <button class="vbtn" id="replay" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
+            <span>Replay</span>
+          </button>
         </div>
       </div>
     </div>
@@ -303,18 +315,24 @@
   const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{rootMargin:'0px 0px -8% 0px'});
   document.querySelectorAll('.reveal').forEach(el=>io.observe(el));
 
-  // Video: MP4 or YouTube, whichever is set
-  const p=document.getElementById('player');
-  const yt=p.dataset.youtube, src=p.dataset.src;
-  if(yt){
-    p.innerHTML='<iframe src="https://www.youtube-nocookie.com/embed/'+encodeURIComponent(yt)+'?rel=0&playsinline=1&modestbranding=1" title="Next Up promo video" allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen loading="lazy"></iframe>';
-  } else if(src){
-    const v=document.createElement('video');
-    v.controls=true; v.playsInline=true; v.muted=true; v.loop=true; v.preload='metadata'; v.setAttribute('aria-label','Next Up promo video');
-    new IntersectionObserver((es,o)=>es.forEach(e=>{if(e.isIntersecting){v.play().catch(()=>{});o.disconnect();}}),{threshold:.5}).observe(p);
-    if(p.dataset.poster) v.poster=p.dataset.poster;
-    v.src=src; p.innerHTML=''; p.appendChild(v);
-  }
+  // Video: autoplays muted; Unmute and Replay buttons; tap video to pause
+  const v=document.getElementById('promo'), pl=document.getElementById('player');
+  const mute=document.getElementById('mute'), rep=document.getElementById('replay'), big=document.getElementById('bigplay');
+  const syncMute=()=>{const on=!v.muted; mute.querySelector('span').textContent=on?'Mute':'Unmute';
+    mute.setAttribute('aria-pressed',on); mute.querySelector('.w').style.display=on?'':'none'; mute.querySelector('.x').style.display=on?'none':'';
+    mute.classList.toggle('primary',!on);};
+  const syncPlay=()=>pl.classList.toggle('paused',v.paused);
+  mute.addEventListener('click',()=>{v.muted=!v.muted; if(!v.muted){v.volume=1; v.play().catch(()=>{});} syncMute();});
+  rep.addEventListener('click',()=>{v.currentTime=0; v.play().catch(()=>{});});
+  v.addEventListener('click',()=>{v.paused?v.play().catch(()=>{}):v.pause();});
+  big.addEventListener('click',()=>v.play().catch(()=>{}));
+  ['play','pause'].forEach(e=>v.addEventListener(e,syncPlay));
+  v.addEventListener('volumechange',syncMute);
+  // Only play while on screen; respect reduced motion
+  const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if(still){v.removeAttribute('autoplay'); v.pause();}
+  new IntersectionObserver(es=>es.forEach(e=>{ if(e.isIntersecting){ if(!still||!v.muted) v.play().catch(syncPlay);} else if(v.muted) v.pause(); }),{threshold:.35}).observe(pl);
+  syncMute(); syncPlay();
 
   // Beta link not live yet
   const b=document.getElementById('beta-link');

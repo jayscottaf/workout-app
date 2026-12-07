@@ -79,7 +79,9 @@ struct TodayEditSheet: View {
             }
             .sheet(isPresented: $adding) {
                 AddExerciseSheet(gym: gym, excluded: Set(items.map(\.exercise.id)), current: items.map(\.exercise.id)) { exercise in
-                    items.append(plan(exercise, slotID: nil))
+                    var added = plan(exercise, slotID: nil)
+                    added.isExtra = true
+                    items.append(added)
                     adding = false
                 }
             }
@@ -113,7 +115,11 @@ struct TodayEditSheet: View {
         let taken = Set(items.map(\.exercise.id))
         return TodaySwapList(current: current.exercise, gymName: gym?.name,
                              options: Planner.swapOptions(for: current.exercise, gym: gym?.info, history: history, excluding: taken)) { picked in
-            if items.indices.contains(index) { items[index] = plan(picked, slotID: current.slotID) }
+            if items.indices.contains(index) {
+                var swapped = plan(picked, slotID: current.slotID)
+                swapped.isExtra = current.isExtra
+                items[index] = swapped
+            }
         }
     }
 

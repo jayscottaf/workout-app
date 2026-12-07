@@ -45,6 +45,8 @@ struct LoggingView: View {
     @State private var showAdd = false
     @State private var showEquipment = false
     @State private var confirmFinish = false
+    /// The exercise waiting on "Remove from this workout?" (only asked when sets are logged on it).
+    @State private var removing: ExerciseEntry?
     @State private var banner: RecordBanner?
     /// Exercises whose warm-up list is open. Closed by default to keep the working set in view.
     @State private var openWarmUps: Set<PersistentIdentifier> = []
@@ -162,6 +164,15 @@ struct LoggingView: View {
         .sheet(isPresented: $showEquipment) {
             if let gym { GymEquipmentSheet(gym: gym) }
         }
+        .confirmationDialog(removing.map { "Remove \($0.name)?" } ?? "",
+                            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                            titleVisibility: .visible, presenting: removing) { entry in
+            Button("Remove from this workout", role: .destructive) { remove(entry) }
+            Button("Keep it", role: .cancel) {}
+        } message: { entry in
+            let logged = entry.completedSets.count
+            Text("The \(logged) set\(logged == 1 ? "" : "s") you logged on it will be deleted. Your routine stays the same.")
+        }
         .confirmationDialog(finishTitle, isPresented: $confirmFinish, titleVisibility: .visible) {
             if workout.completedSets.isEmpty {
                 Button("Discard workout", role: .destructive) { discard() }
@@ -229,6 +240,13 @@ struct LoggingView: View {
                             }
                         }
                     }
+                    if entries.indices.contains(position) {
+                        let current = entries[position]
+                        Button(role: .destructive) { requestRemove(current) } label: {
+                            Label("Remove \(current.name) from this workout", systemImage: "trash")
+                        }
+                        .accessibilityIdentifier("removeExercise")
+                    }
                     if gym != nil {
                         Button { showEquipment = true } label: {
                             Label("Equipment at \(gym?.name ?? "this gym")", systemImage: "dumbbell")
@@ -241,7 +259,7 @@ struct LoggingView: View {
                         .frame(width: 44, height: 44)
                         .background(Theme.surface, in: Circle())
                 }
-                .accessibilityLabel("Add an exercise, make a superset or change gym equipment")
+                .accessibilityLabel("Add or remove an exercise, make a superset or change gym equipment")
                 .accessibilityIdentifier("addMenu")
             }
             HStack(spacing: 4) {
@@ -948,6 +966,22 @@ struct LoggingView: View {
         let left = workout.allEntries.reduce(0) { $0 + $1.allSets.filter { $0.completedAt == nil }.count }
         if workout.completedSets.isEmpty { return "Nothing logged yet. Discard this workout?" }
         return left == 0 ? "Finish this workout?" : "Finish now? \(left) set\(left == 1 ? "" : "s") not logged will be left out."
+    }
+
+    /// Asks first only when sets are logged on it; an exercise added by mistake goes in one tap.
+    private func requestRemove(_ entry: ExerciseEntry) {
+        if entry.completedSets.isEmpty { remove(entry) } else { removing = entry }
+    }
+
+    private func remove(_ entry: ExerciseEntry) {
+        let entries = workout.sortedEntries
+        let at = entries.firstIndex { $0.id == entry.id } ?? index
+        withAnimation {
+            Store.remove(entry, from: workout, context: context)
+            // Stay on the exercise that slid into its place, or the new last one.
+            index = min(at, max(workout.allEntries.count - 1, 0))
+        }
+        removing = nil
     }
 
     private func requestFinish() {

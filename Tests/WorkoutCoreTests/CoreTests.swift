@@ -244,6 +244,36 @@ final class PlannerTests: XCTestCase {
         XCTAssertEqual(atHarbor.first?.exercise.id, "lat_pulldown")
     }
 
+    func testAnExtraYouDidComesBackOnThatDayAtThatGym() {
+        var extra = entry("chest_supported_row", 30, [12, 12])
+        extra.isExtra = true
+        let h = History([workout(3, .backBiceps, gym: ironWorks.id, [entry("lat_pulldown", slot: "backBiceps.0", 100, [10]), extra])])
+        let again = Planner.plan(day: .backBiceps, includeAbs: false, quick: false, gym: ironWorks, history: h, now: now)
+        XCTAssertEqual(again.last?.exercise.id, "chest_supported_row")
+        XCTAssertEqual(again.last?.isExtra, true)
+        XCTAssertNil(again.last?.slotID)
+        XCTAssertEqual(again.filter { $0.exercise.id == "chest_supported_row" }.count, 1)
+        let otherGym = Planner.plan(day: .backBiceps, includeAbs: false, quick: false, gym: harbor, history: h, now: now)
+        XCTAssertFalse(otherGym.contains { $0.isExtra })
+        let otherDay = Planner.plan(day: .chestTriceps, includeAbs: false, quick: false, gym: ironWorks, history: h, now: now)
+        XCTAssertFalse(otherDay.contains { $0.isExtra })
+        let quick = Planner.plan(day: .backBiceps, includeAbs: false, quick: true, gym: ironWorks, history: h, now: now)
+        XCTAssertFalse(quick.contains { $0.isExtra })
+    }
+
+    func testAnExtraYouSkipOrRemoveStopsComingBack() {
+        var extra = entry("chest_supported_row", 30, [12])
+        extra.isExtra = true
+        var skipped = entry("chest_supported_row", 30, [])
+        skipped.isExtra = true
+        let h = History([
+            workout(10, .backBiceps, gym: ironWorks.id, [entry("lat_pulldown", slot: "backBiceps.0", 100, [10]), extra]),
+            workout(3, .backBiceps, gym: ironWorks.id, [entry("lat_pulldown", slot: "backBiceps.0", 100, [10]), skipped]),
+        ])
+        let next = Planner.plan(day: .backBiceps, includeAbs: false, quick: false, gym: ironWorks, history: h, now: now)
+        XCTAssertFalse(next.contains { $0.isExtra })
+    }
+
     func testIdeasPointAtMusclesNotTrainedRecently() {
         let h = History([
             workout(9, .backBiceps, [entry("face_pull", 30, [12]), entry("lat_pulldown", 100, [10])]),

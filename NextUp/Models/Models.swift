@@ -141,6 +141,8 @@ final class ExerciseEntry {
     var kindRaw: String = ""
     /// Exercises with the same id are a superset: you alternate their sets and rest after each round.
     var supersetID: UUID?
+    /// Added by you on top of the routine; comes back next time on this day at this gym if you did it.
+    var isExtra: Bool = false
     /// Optional because iCloud sync requires it; read it through `allSets`.
     @Relationship(deleteRule: .cascade, inverse: \SetEntry.entry) var sets: [SetEntry]? = []
     var allSets: [SetEntry] { sets ?? [] }
@@ -177,7 +179,8 @@ final class ExerciseEntry {
 
     var record: EntryRecord {
         EntryRecord(exerciseID: exerciseID, historyKey: historyKey, slotID: slotID,
-                    sets: completedSets.map { SetRecord(weight: $0.weight, reps: $0.reps, isPR: $0.prKindRaw != nil, effort: $0.effort) })
+                    sets: completedSets.map { SetRecord(weight: $0.weight, reps: $0.reps, isPR: $0.prKindRaw != nil, effort: $0.effort) },
+                    isExtra: isExtra)
     }
 }
 

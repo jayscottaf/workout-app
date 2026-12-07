@@ -538,6 +538,38 @@ struct LoggingView: View {
         [entry.equipmentName, "\(entry.repLow) to \(entry.repHigh) reps"].joined(separator: " · ")
     }
 
+    /// Smith machine bars vary from gym to gym. Tap to say what this one weighs (it is often on a sticker
+    /// on the machine). The gym remembers it.
+    private func smithBarMenu(_ entry: ExerciseEntry, bar: Double) -> some View {
+        Menu {
+            Section("What does this bar weigh?") {
+                ForEach(Plates.smithBarChoices, id: \.self) { choice in
+                    Button {
+                        Store.setBarWeight(choice, for: entry, gym: gym, context: context)
+                    } label: {
+                        let name = choice == 0 ? "Counterbalanced (0)" : "\(Fmt.lb(choice)) bar"
+                        if abs(choice - bar) < 0.01 {
+                            Label(name, systemImage: "checkmark")
+                        } else {
+                            Text(name)
+                        }
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 3) {
+                Text(bar > 0 ? "\(Fmt.lb(bar)) bar" : "no bar weight")
+                Image(systemName: "chevron.down").scaledFont(9, weight: .heavy)
+            }
+            .scaledFont(13, weight: .semibold)
+            .foregroundStyle(Theme.volt)
+            .frame(minHeight: 32)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Smith bar weighs \(bar > 0 ? "\(Fmt.weight(bar)) \(Units.spoken)" : "nothing, counterbalanced"). Change")
+        .accessibilityIdentifier("smithBarMenu")
+    }
+
     /// Choose how far + and − move the weight: 2.5, 5 or 10 lb (1.25, 2.5 or 5 kg).
     private func stepMenu(_ entry: ExerciseEntry) -> some View {
         Menu {
@@ -707,7 +739,8 @@ struct LoggingView: View {
                         less: { set.reps = max(1, set.reps - 1) },
                         more: { set.reps += 1 })
             }
-            if let bar = entry.plateBar, let plates = Plates.text(total: set.weight, bar: bar) {
+            if let bar = entry.plateBar, let plates = Plates.text(total: set.weight, bar: bar)
+                ?? (entry.exercise?.equipment == "smith" && set.weight > 0 ? "Lighter than the bar" : nil) {
                 HStack(spacing: 6) {
                     Image(systemName: "circle.circle.fill")
                         .scaledFont(12, weight: .bold)
@@ -716,14 +749,16 @@ struct LoggingView: View {
                     Text(plates)
                         .scaledFont(14, weight: .semibold)
                         .monospacedDigit()
-                    if bar > 0 {
+                    if entry.exercise?.equipment == "smith" {
+                        smithBarMenu(entry, bar: bar)
+                    } else if bar > 0 {
                         Text("· \(Fmt.lb(bar)) bar")
                             .scaledFont(13)
                             .foregroundStyle(Theme.muted)
                     }
                     Spacer(minLength: 0)
                 }
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: entry.exercise?.equipment == "smith" ? .contain : .combine)
                 .accessibilityIdentifier("platesLine")
             }
             Button {

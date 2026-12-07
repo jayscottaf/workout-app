@@ -35,6 +35,8 @@ final class Equipment {
     var createdAt: Date = Date()
     /// Your settings for this machine at this gym, like "Seat 4, back pad 2".
     var notes: String = ""
+    /// What the bar weighs on this Smith machine, in pounds. nil means the usual 25 lb.
+    var barWeight: Double?
     var gym: Gym?
 
     init(typeID: String, name: String, increment: Double) {
@@ -47,6 +49,8 @@ final class Equipment {
 
     var type: EquipmentType? { EquipmentCatalog.type(typeID) }
     var info: EquipmentInfo { EquipmentInfo(id: id, typeID: typeID, name: name, increment: increment) }
+    /// The bar on this Smith machine, in pounds: the one you set, else the usual 25 lb.
+    var smithBar: Double { barWeight ?? Plates.smithBarWeight }
 }
 
 @Model
@@ -122,6 +126,8 @@ final class ExerciseEntry {
     var repLow: Int = 8
     var repHigh: Int = 12
     var increment: Double = 5
+    /// What the bar weighs on the Smith machine used today, in pounds, when it is not the usual one.
+    var barWeight: Double?
     var restSeconds: Int = 90
     /// Plain-language reason for today's targets.
     var explanation: String = ""
@@ -146,7 +152,9 @@ final class ExerciseEntry {
     /// The bar weight when this exercise is loaded with plates (0 for a plate-loaded machine), else nil.
     var plateBar: Double? {
         guard let exercise else { return nil }
-        if let bar = Plates.bar(forEquipment: exercise.equipment) { return bar }
+        if let bar = Plates.bar(forEquipment: exercise.equipment) {
+            return exercise.equipment == "smith" ? (barWeight ?? bar) : bar
+        }
         // A plate-loaded machine you added yourself.
         return exercise.equipment.hasPrefix(CustomEquipment.prefix) && exercise.equipmentType.loading == CustomEquipment.plateLoading ? 0 : nil
     }

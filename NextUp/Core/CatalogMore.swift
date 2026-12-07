@@ -396,5 +396,10 @@ extension ExerciseCatalog {
         x("ab_machine_twist", "Rotary torso machine", .abs, [], "abMachine", "abs_rot", 12, 15, w: 40),
         x("side_plank_dip", "Side plank hip dip", .abs, [], "bodyweight", "abs_rot", 10, 20),
         x("kb_windmill", "Kettlebell windmill", .abs, [.delts], "kettlebell", "abs_rot", 6, 10, w: 20),
+        // Planks. Timed holds: the range is seconds, and each set is logged in seconds.
+        x("plank", "Plank", .abs, [], "bodyweight", hold, 30, 60),
+        x("rkc_plank", "RKC plank", .abs, [.glutes], "bodyweight", hold, 10, 20),
     ]
+
+    private static let hold = ExerciseDef.holdPattern
 }

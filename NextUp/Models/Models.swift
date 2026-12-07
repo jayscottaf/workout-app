@@ -108,7 +108,7 @@ final class Workout {
         let upcoming = entry.flatMap { e in e.nextSet.map { (e, $0) } }
             ?? sortedEntries.first { !$0.isDone }.flatMap { other in other.nextSet.map { (other, $0) } }
         guard let (nextEntry, set) = upcoming else { return "" }
-        let amount = set.weight > 0 ? "\(Fmt.lb(set.weight)) × \(set.reps)" : "\(set.reps) reps"
+        let amount = SetCount.amount(weight: set.weight, count: set.reps, timed: nextEntry.isTimed)
         return "Next: \(nextEntry.name) · \(amount)"
     }
 
@@ -158,6 +158,8 @@ final class ExerciseEntry {
     var name: String { exercise?.name ?? exerciseID }
     var range: ClosedRange<Int> { repLow...max(repLow, repHigh) }
     var isBodyweight: Bool { exercise?.isBodyweight ?? false }
+    /// A hold like the plank: each set's reps are seconds.
+    var isTimed: Bool { exercise?.isTimed ?? false }
     /// The bar weight when this exercise is loaded with plates (0 for a plate-loaded machine), else nil.
     var plateBar: Double? {
         guard let exercise else { return nil }
@@ -199,6 +201,8 @@ final class SetEntry {
     /// "easy", "hard" or "failed" when you said how the set felt.
     var effortRaw: String?
     var entry: ExerciseEntry?
+    /// Seconds, not reps (a plank).
+    var isTimed: Bool { entry?.isTimed ?? false }
 
     init(index: Int, target: SetTarget) {
         self.id = UUID()

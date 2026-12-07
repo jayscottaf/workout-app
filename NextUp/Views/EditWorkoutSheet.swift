@@ -56,7 +56,7 @@ struct EditWorkoutSheet: View {
     }
 
     private func label(_ set: SetEntry) -> String {
-        set.weight > 0 ? "\(Fmt.lb(set.weight)) × \(set.reps)" : "\(set.reps) reps"
+        SetCount.amount(weight: set.weight, count: set.reps, timed: set.isTimed)
     }
 
     private func row(_ set: SetEntry) -> some View {
@@ -94,9 +94,11 @@ struct EditWorkoutSheet: View {
                         more: { set.weight = entry.heavier(set.weight) },
                         type: TypeWeightAlert.label(set.weight),
                         onType: { typingWeight = set })
-                stepper(value: "\(set.reps)", unit: "reps", lessLabel: "One fewer rep", moreLabel: "One more rep",
-                        less: { set.reps = max(1, set.reps - 1) },
-                        more: { set.reps += 1 })
+                stepper(value: "\(set.reps)", unit: set.isTimed ? "sec" : "reps",
+                        lessLabel: set.isTimed ? "5 seconds less" : "One fewer rep",
+                        moreLabel: set.isTimed ? "5 seconds more" : "One more rep",
+                        less: { set.reps = set.isTimed ? max(5, set.reps - 5) : max(1, set.reps - 1) },
+                        more: { set.reps += set.isTimed ? 5 : 1 })
             }
             HStack(spacing: 8) {
                 if workout.completedSets.count > 1 {

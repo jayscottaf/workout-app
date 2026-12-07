@@ -24,7 +24,7 @@ enum ExerciseSearch {
     /// nil when some word matches nothing.
     static func score(_ words: [String], compactQuery: String, _ exercise: ExerciseDef) -> Double? {
         let name = tokens(exercise.name)
-        let extra = tokens("\(exercise.muscle.title) \(exercise.muscle.group.title) \(exercise.equipmentType.name)")
+        let extra = tokens("\(exercise.muscle.title) \(exercise.muscle.group.title) \(exercise.equipmentType.name) \(aliases[exercise.id] ?? "")")
         // Words typed together or apart: "pulldown" / "pull down", "pullup" / "pull-up".
         if compactQuery.count >= 4, compact(exercise.name).contains(compactQuery) {
             return 10 + (compact(exercise.name).hasPrefix(compactQuery) ? 2 : 0)
@@ -62,6 +62,12 @@ enum ExerciseSearch {
         "ez": "ez-bar", "lats": "lat", "pec": "pec", "delts": "delts", "quad": "quads", "ham": "hamstrings",
         "hams": "hamstrings", "ab": "abs", "chinup": "pull-up", "chin": "pull-up",
         "laying": "lying", "prone": "lying",
+    ]
+
+    /// Other names people use for an exercise, searched like its muscle and equipment.
+    static let aliases: [String: String] = [
+        "plank": "front forearm elbow core hold",
+        "rkc_plank": "hardstyle squeeze tension core hold",
     ]
 
     private static func expand(_ text: String) -> String {

@@ -249,7 +249,8 @@ struct SummaryView: View {
 
     private func setsLine(_ entry: ExerciseEntry) -> String {
         entry.completedSets.map { set in
-            set.weight > 0 ? "\(Fmt.weight(set.weight)) × \(set.reps)" : "\(set.reps) reps"
+            entry.isTimed ? (set.weight > 0 ? "\(Fmt.weight(set.weight)) · \(set.reps) sec" : "\(set.reps) sec")
+                : set.weight > 0 ? "\(Fmt.weight(set.weight)) × \(set.reps)" : "\(set.reps) reps"
         }.joined(separator: ",  ")
     }
 

@@ -553,7 +553,7 @@ struct LoggingView: View {
     }
 
     private func subtitle(_ entry: ExerciseEntry) -> String {
-        [entry.equipmentName, "\(entry.repLow) to \(entry.repHigh) reps"].joined(separator: " · ")
+        [entry.equipmentName, "\(entry.repLow) to \(entry.repHigh) \(entry.isTimed ? "seconds" : "reps")"].joined(separator: " · ")
     }
 
     /// Smith machine bars vary from gym to gym. Tap to say what this one weighs (it is often on a sticker
@@ -666,7 +666,7 @@ struct LoggingView: View {
                     .scaledFont(13, weight: .bold)
                     .foregroundStyle(Theme.muted)
                     .frame(width: 22, alignment: .leading)
-                Text("\(weightText(set.weight, entry: nil)) × \(set.reps)")
+                Text(setText(set))
                     .scaledFont(20, weight: .bold, design: .rounded)
                     .monospacedDigit()
                     .lineLimit(1)
@@ -713,7 +713,7 @@ struct LoggingView: View {
                 }
             }
         }
-        .accessibilityLabel("Set \(set.index + 1) done: \(weightText(set.weight, entry: nil)) for \(set.reps) reps\(set.effort.map { ", \($0.title)" } ?? "")")
+        .accessibilityLabel("Set \(set.index + 1) done: \(weightText(set.weight, entry: nil)) for \(set.reps) \(set.isTimed ? "seconds" : "reps")\(set.effort.map { ", \($0.title)" } ?? "")")
         .accessibilityHint("Double tap to edit this set. Press and hold to say how it felt")
         .accessibilityActions {
             ForEach(Effort.allCases, id: \.self) { effort in
@@ -726,13 +726,21 @@ struct LoggingView: View {
         guard let lastWeight = set.lastWeight, let lastReps = set.lastReps, set.beatLastTime else { return nil }
         if set.weight > lastWeight { return "+\(Fmt.lb(set.weight - lastWeight))" }
         let extra = set.reps - lastReps
+        if set.isTimed { return "+\(extra) sec" }
         return "+\(extra) rep\(extra == 1 ? "" : "s")"
     }
 
     /// "140 × 11" (or "11 reps" for body weight): what this set was last time.
     private func lastTimeText(_ set: SetEntry) -> String? {
         guard let lastWeight = set.lastWeight, let lastReps = set.lastReps else { return nil }
+        if set.isTimed { return lastWeight > 0 ? "+\(Fmt.weight(lastWeight)) · \(lastReps) sec" : "\(lastReps) sec" }
         return lastWeight > 0 ? "\(Fmt.weight(lastWeight)) × \(lastReps)" : "\(lastReps) reps"
+    }
+
+    /// "135 lb × 8", "Body weight × 15", or for a plank "45 sec" ("25 lb · 45 sec" holding a plate).
+    private func setText(_ set: SetEntry) -> String {
+        guard set.isTimed else { return "\(weightText(set.weight, entry: nil)) × \(set.reps)" }
+        return set.weight > 0 ? "\(Fmt.lb(set.weight)) · \(set.reps) sec" : "\(set.reps) sec"
     }
 
     private func pendingRow(_ set: SetEntry, entry: ExerciseEntry) -> some View {
@@ -740,7 +748,7 @@ struct LoggingView: View {
             Text("\(set.index + 1)")
                 .scaledFont(13, weight: .bold)
                 .frame(width: 22, alignment: .leading)
-            Text("\(weightText(set.weight, entry: entry)) × \(set.reps)")
+            Text(setText(set))
                 .scaledFont(20, weight: .bold, design: .rounded)
                 .monospacedDigit()
             Spacer(minLength: 8)
@@ -784,9 +792,16 @@ struct LoggingView: View {
                         more: { set.weight = entry.heavier(set.weight) },
                         type: TypeWeightAlert.label(set.weight),
                         onType: { typingWeight = set })
-                stepper(value: "\(set.reps)", unit: "reps", lessLabel: "One fewer rep", moreLabel: "One more rep",
-                        less: { set.reps = max(1, set.reps - 1) },
-                        more: { set.reps += 1 })
+                if entry.isTimed {
+                    // Holds count in seconds, 5 at a time.
+                    stepper(value: "\(set.reps)", unit: "sec", lessLabel: "5 seconds less", moreLabel: "5 seconds more",
+                            less: { set.reps = max(5, set.reps - 5) },
+                            more: { set.reps += 5 })
+                } else {
+                    stepper(value: "\(set.reps)", unit: "reps", lessLabel: "One fewer rep", moreLabel: "One more rep",
+                            less: { set.reps = max(1, set.reps - 1) },
+                            more: { set.reps += 1 })
+                }
             }
             if let bar = entry.plateBar, let plates = Plates.text(total: set.weight, bar: bar)
                 ?? (entry.exercise?.equipment == "smith" && set.weight > 0 ? "Lighter than the bar" : nil) {

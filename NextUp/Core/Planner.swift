@@ -39,7 +39,7 @@ struct RecentUse: Identifiable {
 
     /// "Last time 90 lb × 10", "Last time 15 reps", with "· other gym" when it was done elsewhere.
     var detail: String {
-        let set = lastSet.weight > 0 ? "\(Fmt.lb(lastSet.weight)) × \(lastSet.reps)" : "\(lastSet.reps) reps"
+        let set = SetCount.amount(weight: lastSet.weight, count: lastSet.reps, timed: exercise.isTimed)
         return "Last time \(set)" + (atThisGym ? "" : " · other gym")
     }
 }
@@ -146,7 +146,7 @@ enum Planner {
         let start = equipment?.start ?? 0
         let suggestion = Progression.suggest(sessions: history.sessions(for: key), range: range, increment: increment, start: start,
                                              starterWeight: exercise.starterWeight, bodyweight: exercise.isBodyweight,
-                                             setCount: quick ? 2 : nil, now: now)
+                                             timed: exercise.isTimed, setCount: quick ? 2 : nil, now: now)
         return PlannedExercise(exercise: exercise, slotID: slotID, equipment: equipment, historyKey: key, range: range,
                                increment: increment, start: start, restSeconds: quick ? 60 : exercise.restSeconds, suggestion: suggestion)
     }

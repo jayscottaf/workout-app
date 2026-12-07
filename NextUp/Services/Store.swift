@@ -332,11 +332,14 @@ enum Store {
         let kind = past.isEmpty ? nil : Stats.detectPR(weight: set.weight, reps: set.reps, prior: past + earlierToday)
         set.completedAt = date
         set.prKindRaw = kind?.rawValue
-        // If the weight was changed, carry it to the sets still to come.
-        if set.weight != set.targetWeight {
-            for later in entry.sortedSets where later.completedAt == nil && later.index > set.index {
-                later.weight = set.weight
-            }
+        let later = entry.sortedSets.filter { $0.completedAt == nil && $0.index > set.index }
+        if set.weight > 0, !entry.isBodyweight, set.reps > entry.repHigh, entry.increment > 0 {
+            // Past the top of the range: this weight is too light today, so the next sets go up a step.
+            let stepUp = Progression.roundTo(set.weight + entry.increment, entry.increment)
+            for next in later where next.weight < stepUp { next.weight = stepUp }
+        } else if set.weight != set.targetWeight {
+            // If the weight was changed, carry it to the sets still to come.
+            for next in later { next.weight = set.weight }
         }
         try? context.save()
         return kind

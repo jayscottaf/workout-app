@@ -481,10 +481,16 @@ enum FormTips {
         "abs_rot": ["Brace your abs before you turn",
                     "Rotate from the trunk, hips steady",
                     "Control the way back"],
+        "core_hold": ["Body in one straight line, head to heels",
+                      "Squeeze your glutes and brace your abs",
+                      "Breathe steadily and stop when your hips sag"],
     ]
 
     /// Exercises in the bigger library that need their own cues.
     static let more: [String: [String]] = [
+        "rkc_plank": ["Forearm plank with elbows a little ahead of your shoulders",
+                      "Squeeze everything hard: fists, glutes, quads, abs",
+                      "Pull your elbows toward your toes, hold 10 seconds, then relax"],
         "power_clean": ["Bar over mid-foot, back flat",
                         "Jump the bar up with your hips, then pull yourself under",
                         "Catch on your shoulders with elbows high. Learn it with a coach first"],

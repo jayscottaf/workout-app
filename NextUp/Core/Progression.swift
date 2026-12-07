@@ -46,10 +46,10 @@ enum Progression {
 
     /// `start` is where the weight stack's numbers begin (2.5 on a 2.5, 7.5, 12.5 … stack), 0 for most equipment.
     static func suggest(sessions: [Session], range: ClosedRange<Int>, increment: Double, start: Double = 0,
-                        starterWeight: Double, bodyweight: Bool, setCount: Int? = nil, now: Date = Date(),
+                        starterWeight: Double, bodyweight: Bool, timed: Bool = false, setCount: Int? = nil, now: Date = Date(),
                         config: ProgressionConfig = ProgressionConfig()) -> Suggestion {
         var suggestion = base(sessions: sessions, range: range, increment: increment, start: start, starterWeight: starterWeight,
-                              bodyweight: bodyweight, now: now, config: config)
+                              bodyweight: bodyweight, timed: timed, now: now, config: config)
         if let setCount, setCount > 0, !suggestion.targets.isEmpty {
             var targets = Array(suggestion.targets.prefix(setCount))
             while targets.count < setCount, let last = targets.last { targets.append(last) }
@@ -59,15 +59,20 @@ enum Progression {
     }
 
     private static func base(sessions: [Session], range: ClosedRange<Int>, increment: Double, start: Double, starterWeight: Double,
-                             bodyweight: Bool, now: Date, config: ProgressionConfig) -> Suggestion {
+                             bodyweight: Bool, timed: Bool, now: Date, config: ProgressionConfig) -> Suggestion {
         let low = range.lowerBound, high = range.upperBound
+        // Holds like the plank are counted in seconds and grow 5 seconds at a time.
+        let unit = timed ? "seconds" : "reps"
+        let step = timed ? 5 : 1
 
         guard let last = sessions.first, !last.sets.isEmpty else {
             let weight = bodyweight ? 0 : roundTo(starterWeight, increment, start: start)
             let targets = Array(repeating: SetTarget(weight: weight, reps: low), count: 3)
-            let text = bodyweight
+            let text = timed && bodyweight
+                ? "First time logging this. Hold for \(low) seconds with good form."
+                : bodyweight
                 ? "First time logging this. Aim for \(low) clean reps per set."
-                : "First time on this equipment. \(Fmt.lb(weight)) is a light starting guess: adjust until \(low) to \(high) reps feels challenging."
+                : "First time on this equipment. \(Fmt.lb(weight)) is a light starting guess: adjust until \(low) to \(high) \(unit) feels challenging."
             return Suggestion(kind: .firstTime, targets: targets, explanation: text)
         }
 
@@ -89,8 +94,12 @@ enum Progression {
 
         // Body weight moves progress by reps only.
         if weightless {
-            let targets = last.sets.map { SetTarget(weight: $0.weight, reps: $0.reps + 1, lastWeight: $0.weight, lastReps: $0.reps) }
-            let text = bodyweight && last.sets.allSatisfy({ $0.reps >= high })
+            let targets = last.sets.map { SetTarget(weight: $0.weight, reps: $0.reps + step, lastWeight: $0.weight, lastReps: $0.reps) }
+            let topped = bodyweight && last.sets.allSatisfy({ $0.reps >= high })
+            let text = timed
+                ? (topped ? "You held \(high) seconds on every set. Add 5 more, or try a harder plank."
+                          : "Hold 5 seconds longer on each set than last time.")
+                : topped
                 ? "You hit \(high) reps on every set. Aim for one more, or hold a plate and tap + to add its weight."
                 : "Body weight move: aim for one more rep on each set than last time."
             return Suggestion(kind: .progress, targets: targets, explanation: text)

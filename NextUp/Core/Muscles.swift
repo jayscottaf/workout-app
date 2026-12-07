@@ -206,6 +206,7 @@ struct Overlap: Equatable {
         case "abs_flex": return "crunches"
         case "abs_leg": return "leg raises"
         case "abs_rot": return "twisting crunches"
+        case "core_hold": return "planks"
         case "dpress": return "decline presses"
         case "cg_press": return "close-grip presses"
         case "shrug": return "shrugs"

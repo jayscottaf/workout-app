@@ -160,6 +160,19 @@ struct ExerciseDef: Identifiable, Hashable {
     var equipmentType: EquipmentType { EquipmentCatalog.type(equipment) ?? EquipmentCatalog.bodyweight }
     var isBodyweight: Bool { equipmentType.category == .bodyweight }
     var restSeconds: Int { compound ? 120 : 75 }
+    /// Holds like the plank are logged in seconds: repLow...repHigh is a time, and "reps" on a set means seconds.
+    var isTimed: Bool { pattern == ExerciseDef.holdPattern }
+    static let holdPattern = "core_hold"
+}
+
+/// "12 reps", or "45 sec" for a hold like the plank.
+enum SetCount {
+    static func text(_ count: Int, timed: Bool) -> String { timed ? "\(count) sec" : "\(count) reps" }
+    /// "BW × 12", "135 lb × 8", or "45 sec" for a hold done at body weight ("+25 lb · 45 sec" holding a plate).
+    static func amount(weight: Double, count: Int, timed: Bool) -> String {
+        guard timed else { return weight > 0 ? "\(Fmt.lb(weight)) × \(count)" : "\(count) reps" }
+        return weight > 0 ? "\(Fmt.lb(weight)) · \(count) sec" : "\(count) sec"
+    }
 }
 
 enum ExerciseCatalog {

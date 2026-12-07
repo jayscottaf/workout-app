@@ -742,6 +742,26 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(first("seated leg curl"), "seated_leg_curl")
     }
 
+    func testPlanksAreTimedHoldsAndEasyToFind() {
+        XCTAssertEqual(first("plank"), "plank")
+        XCTAssertEqual(first("front plank"), "plank")
+        XCTAssertEqual(first("forearm plank"), "plank")
+        XCTAssertEqual(first("rkc"), "rkc_plank")
+        XCTAssertEqual(first("rkc plank"), "rkc_plank")
+        XCTAssertTrue(ExerciseCatalog.exercise("plank")!.isTimed)
+        XCTAssertTrue(ExerciseCatalog.exercise("rkc_plank")!.isTimed)
+        XCTAssertFalse(ExerciseCatalog.exercise("side_plank_dip")!.isTimed)
+        XCTAssertEqual(ExerciseCatalog.exercise("rkc_plank")!.muscle.group, .abs)
+        XCTAssertEqual(SetCount.amount(weight: 0, count: 45, timed: true), "45 sec")
+    }
+
+    func testTimedHoldsGrowFiveSecondsAtATime() {
+        let s = Progression.suggest(sessions: [session(3, 0, [30, 30, 30])], range: 30...60, increment: 5,
+                                    starterWeight: 0, bodyweight: true, timed: true, now: now)
+        XCTAssertEqual(s.targets.map(\.reps), [35, 35, 35])
+        XCTAssertTrue(s.explanation.contains("5 seconds"))
+    }
+
     func testSearchByMuscleOrEquipmentAndNothingForNonsense() {
         XCTAssertTrue(found("hamstrings").contains("leg_curl"))
         XCTAssertTrue(found("kettlebell").contains("kb_swing"))

@@ -288,6 +288,11 @@ struct LibraryRows: View {
                                     .scaledFont(13)
                                     .foregroundStyle(Theme.amber)
                                     .fixedSize(horizontal: false, vertical: true)
+                            } else if available, let pairing = ExerciseStyle.pairing(exercise, among: already) {
+                                Label(pairing.text, systemImage: "arrow.left.arrow.right")
+                                    .scaledFont(13)
+                                    .foregroundStyle(Theme.muted)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                         }
                         Spacer()

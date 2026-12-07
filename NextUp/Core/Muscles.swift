@@ -137,7 +137,7 @@ struct Overlap: Equatable {
     var message: String {
         switch kind {
         case .sameMovement:
-            let what = Overlap.movementName(other.pattern).map { "both \($0)" } ?? "same movement"
+            let what = (ExerciseStyle.info(of: other)?.name ?? Overlap.movementName(other.pattern)).map { "both \($0)" } ?? "same movement"
             return "Same job as \(other.name): \(what) for \(other.muscle.title.lowercased())."
         case .sameMuscle:
             return "Also works \(other.muscle.title.lowercased()), like \(other.name)."
@@ -147,12 +147,16 @@ struct Overlap: Equatable {
     /// The first exercise in `others` that does the same job as `exercise`.
     /// Same main muscle with a different movement (flat and incline press, pushdown and overhead
     /// extension) is fine: it works the muscle from another angle, so it is not flagged.
+    /// Same movement in a different position or resistance profile (standing curl and preacher curl,
+    /// pushdown and kickback, seated and standing calf raise) is not flagged either: see `ExerciseStyle`.
     static func find(_ exercise: ExerciseDef, among others: [ExerciseDef], kept: Set<String> = []) -> Overlap? {
         for other in others where other.id != exercise.id && other.muscle == exercise.muscle {
             if kept.contains(pairKey(exercise.id, other.id)) { continue }
             let ownMade = exercise.pattern.hasPrefix("custom.") || other.pattern.hasPrefix("custom.")
             if ownMade { return Overlap(other: other, kind: .sameMuscle) }
-            if other.pattern == exercise.pattern { return Overlap(other: other, kind: .sameMovement) }
+            if other.pattern == exercise.pattern && ExerciseStyle.key(of: other) == ExerciseStyle.key(of: exercise) {
+                return Overlap(other: other, kind: .sameMovement)
+            }
         }
         return nil
     }

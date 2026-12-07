@@ -571,27 +571,58 @@ struct LoggingView: View {
     }
 
     /// Choose how far + and − move the weight: 2.5, 5 or 10 lb (1.25, 2.5 or 5 kg).
+    /// Stacks whose numbers don't start at 0 (2.5, 7.5, 12.5 …) pick where they start, so + and − land on real plates.
     private func stepMenu(_ entry: ExerciseEntry) -> some View {
-        Menu {
-            ForEach(Units.stepChoices(), id: \.self) { step in
-                Button {
-                    Store.setIncrement(step, for: entry, gym: gym, context: context)
-                } label: {
-                    if step == entry.increment {
-                        Label("\(Fmt.lb(step)) steps", systemImage: "checkmark")
-                    } else {
-                        Text("\(Fmt.lb(step)) steps")
+        let offset = StackGrid.offset(step: entry.increment, start: entry.start)
+        let smallest = Units.stepChoices().first ?? 0
+        let starts = StackGrid.startChoices(step: entry.increment, smallest: smallest)
+        let chosen = StackGrid.chosenStart(step: entry.increment, start: entry.start, smallest: smallest)
+        return Menu {
+            Section("Weight goes up by") {
+                ForEach(Units.stepChoices(), id: \.self) { step in
+                    Button {
+                        Store.setIncrement(step, for: entry, gym: gym, context: context)
+                    } label: {
+                        if step == entry.increment {
+                            Label("\(Fmt.lb(step)) steps", systemImage: "checkmark")
+                        } else {
+                            Text("\(Fmt.lb(step)) steps")
+                        }
+                    }
+                }
+            }
+            if !entry.isBodyweight, entry.plateBar == nil, entry.exercise?.equipmentType.category == .machine, starts.count > 1 {
+                Section("Numbers on the stack") {
+                    ForEach(starts, id: \.self) { start in
+                        let text = StackGrid.preview(step: entry.increment, start: start, format: Fmt.weight)
+                        Button {
+                            Store.setStackStart(start, for: entry, gym: gym, context: context)
+                        } label: {
+                            if start == chosen {
+                                Label(text, systemImage: "checkmark")
+                            } else {
+                                Text(text)
+                            }
+                        }
+                        .accessibilityLabel("Stack goes \(text.replacingOccurrences(of: " …", with: "")) and up")
                     }
                 }
             }
         } label: {
             HStack(spacing: 4) {
-                Text("\(Fmt.lb(entry.increment)) steps")
+                if offset > 0 {
+                    ViewThatFits(in: .horizontal) {
+                        Text("\(Fmt.lb(entry.increment)) steps from \(Fmt.weight(offset))")
+                        Text("\(Fmt.lb(entry.increment)) from \(Fmt.weight(offset))")
+                    }
+                } else {
+                    Text("\(Fmt.lb(entry.increment)) steps")
+                }
                 Image(systemName: "chevron.down").scaledFont(10, weight: .heavy)
             }
             .modifier(SmallChipLook(foreground: Theme.volt))
         }
-        .accessibilityLabel("Weight steps: \(Fmt.weight(entry.increment)) \(Units.spoken). Change")
+        .accessibilityLabel("Weight steps: \(Fmt.weight(entry.increment)) \(Units.spoken)\(offset > 0 ? ", starting at \(Fmt.weight(offset))" : ""). Change")
         .accessibilityIdentifier("stepMenu")
     }
 
@@ -731,8 +762,8 @@ struct LoggingView: View {
                         unit: set.weight <= 0 ? "body weight" : (entry.isBodyweight ? "\(Units.symbol) held" : Units.symbol),
                         lessLabel: "Lower weight by \(Fmt.weight(entry.increment)) \(Units.spoken)",
                         moreLabel: "Raise weight by \(Fmt.weight(entry.increment)) \(Units.spoken)",
-                        less: { set.weight = max(0, set.weight - entry.increment) },
-                        more: { set.weight += entry.increment },
+                        less: { set.weight = entry.lighter(set.weight) },
+                        more: { set.weight = entry.heavier(set.weight) },
                         type: TypeWeightAlert.label(set.weight),
                         onType: { typingWeight = set })
                 stepper(value: "\(set.reps)", unit: "reps", lessLabel: "One fewer rep", moreLabel: "One more rep",
@@ -782,7 +813,7 @@ struct LoggingView: View {
     @ViewBuilder
     private func warmUpCard(target: Double, entry: ExerciseEntry) -> some View {
         let bar = entry.plateBar
-        let sets = WarmUp.sets(target: target, step: entry.increment, bar: bar ?? 0)
+        let sets = WarmUp.sets(target: target, step: entry.increment, bar: bar ?? 0, start: entry.start)
         if !sets.isEmpty {
             let open = openWarmUps.contains(entry.persistentModelID)
             let low = sets.first.map { Fmt.weight($0.weight) } ?? ""

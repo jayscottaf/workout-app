@@ -62,6 +62,8 @@ struct EquipmentInfo: Hashable {
     var typeID: String
     var name: String
     var increment: Double
+    /// Where the weight stack's numbers begin (2.5 on a 2.5, 7.5, 12.5 … stack), 0 for most.
+    var start: Double = 0
 
     var type: EquipmentType? { EquipmentCatalog.type(typeID) }
 }

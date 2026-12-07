@@ -44,10 +44,11 @@ struct ProgressionConfig {
 
 enum Progression {
 
-    static func suggest(sessions: [Session], range: ClosedRange<Int>, increment: Double, starterWeight: Double,
-                        bodyweight: Bool, setCount: Int? = nil, now: Date = Date(),
+    /// `start` is where the weight stack's numbers begin (2.5 on a 2.5, 7.5, 12.5 … stack), 0 for most equipment.
+    static func suggest(sessions: [Session], range: ClosedRange<Int>, increment: Double, start: Double = 0,
+                        starterWeight: Double, bodyweight: Bool, setCount: Int? = nil, now: Date = Date(),
                         config: ProgressionConfig = ProgressionConfig()) -> Suggestion {
-        var suggestion = base(sessions: sessions, range: range, increment: increment, starterWeight: starterWeight,
+        var suggestion = base(sessions: sessions, range: range, increment: increment, start: start, starterWeight: starterWeight,
                               bodyweight: bodyweight, now: now, config: config)
         if let setCount, setCount > 0, !suggestion.targets.isEmpty {
             var targets = Array(suggestion.targets.prefix(setCount))
@@ -57,12 +58,12 @@ enum Progression {
         return suggestion
     }
 
-    private static func base(sessions: [Session], range: ClosedRange<Int>, increment: Double, starterWeight: Double,
+    private static func base(sessions: [Session], range: ClosedRange<Int>, increment: Double, start: Double, starterWeight: Double,
                              bodyweight: Bool, now: Date, config: ProgressionConfig) -> Suggestion {
         let low = range.lowerBound, high = range.upperBound
 
         guard let last = sessions.first, !last.sets.isEmpty else {
-            let weight = bodyweight ? 0 : roundTo(starterWeight, increment)
+            let weight = bodyweight ? 0 : roundTo(starterWeight, increment, start: start)
             let targets = Array(repeating: SetTarget(weight: weight, reps: low), count: 3)
             let text = bodyweight
                 ? "First time logging this. Aim for \(low) clean reps per set."
@@ -77,7 +78,7 @@ enum Progression {
         // Layoff: ease back in.
         if days >= config.layoffDays {
             let targets = last.sets.map { set -> SetTarget in
-                let weight = weightless ? set.weight : reduced(set.weight, factor: config.layoffFactor, increment: increment)
+                let weight = weightless ? set.weight : reduced(set.weight, factor: config.layoffFactor, increment: increment, start: start)
                 return SetTarget(weight: weight, reps: clamp(set.reps, low, high), lastWeight: set.weight, lastReps: set.reps)
             }
             let text = weightless
@@ -106,7 +107,7 @@ enum Progression {
             // Every set marked easy: two steps instead of one.
             let steps = last.sets.allSatisfy({ $0.effort == .easy }) ? 2.0 : 1.0
             let targets = last.sets.map {
-                SetTarget(weight: roundTo($0.weight + increment * steps, increment), reps: low, lastWeight: $0.weight, lastReps: $0.reps)
+                SetTarget(weight: roundTo($0.weight + increment * steps, increment, start: start), reps: low, lastWeight: $0.weight, lastReps: $0.reps)
             }
             let newTop = targets.map(\.weight).max() ?? 0
             let why = steps > 1
@@ -119,7 +120,7 @@ enum Progression {
         if missStreak(sessions, low: low) >= 2 {
             if last.sets.contains(where: { $0.reps < low }) {
                 let targets = last.sets.map { set -> SetTarget in
-                    let weight = reduced(set.weight, factor: config.backOffFactor, increment: increment)
+                    let weight = reduced(set.weight, factor: config.backOffFactor, increment: increment, start: start)
                     return SetTarget(weight: weight, reps: clamp(set.reps + 2, low, high), lastWeight: set.weight, lastReps: set.reps)
                 }
                 let newTop = targets.map(\.weight).max() ?? 0
@@ -156,26 +157,28 @@ enum Progression {
     }
 
     /// Shown while logging: what earns the next step up.
-    static func lookAhead(weight: Double, range: ClosedRange<Int>, increment: Double, bodyweight: Bool) -> String {
+    static func lookAhead(weight: Double, range: ClosedRange<Int>, increment: Double, start: Double = 0, bodyweight: Bool) -> String {
         if weight <= 0 { return "Beat last time by one rep per set." }
-        return "Get \(range.upperBound) on every set and next time moves up to \(Fmt.lb(roundTo(weight + increment, increment)))."
+        return "Get \(range.upperBound) on every set and next time moves up to \(Fmt.lb(roundTo(weight + increment, increment, start: start)))."
     }
 
     // MARK: helpers
 
-    static func roundTo(_ value: Double, _ increment: Double) -> Double {
-        guard increment > 0 else { return value }
-        return (value / increment).rounded() * increment
+    /// The nearest real weight: a multiple of `increment`, or on a stack that starts at `start`, `start` plus a multiple.
+    static func roundTo(_ value: Double, _ increment: Double, start: Double = 0) -> Double {
+        StackGrid.nearest(value, step: increment, start: start)
     }
 
     /// About `factor` of the weight, rounded to the nearest real step, and always at least one step lighter.
     /// Rounding to the nearest step (not down) keeps a 10% cut near 10% on machines with big steps:
     /// 130 lb on 10 lb steps becomes 120, not 110.
-    static func reduced(_ weight: Double, factor: Double, increment: Double) -> Double {
+    static func reduced(_ weight: Double, factor: Double, increment: Double, start: Double = 0) -> Double {
         guard weight > 0, increment > 0 else { return weight }
-        let rounded = ((weight * factor) / increment).rounded() * increment
+        let rounded = StackGrid.nearest(weight * factor, step: increment, start: start)
         let atLeastOneStepDown = min(rounded, weight - increment)
-        return max(min(increment, weight), atLeastOneStepDown)
+        let offset = StackGrid.offset(step: increment, start: start)
+        let lightest = offset > 0 ? offset : increment
+        return max(min(lightest, weight), atLeastOneStepDown)
     }
 
     static func daysBetween(_ from: Date, _ to: Date) -> Int {

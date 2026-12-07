@@ -240,19 +240,21 @@ struct LogPage: View {
         }
         .onChange(of: crown) { _, value in
             // The crown can stop between steps (127.3): always show and log a real weight.
-            weight = Self.snap(value, to: step(entry))
+            weight = Self.snap(value, to: step(entry), start: entry.stackStart ?? 0)
         }
         .onChange(of: entry.increment) { _, _ in
-            weight = Self.snap(weight, to: step(entry))
+            weight = Self.snap(weight, to: step(entry), start: entry.stackStart ?? 0)
             crown = weight
         }
     }
 
     private func step(_ entry: WatchEntry) -> Double { max(entry.increment, 0.5) }
 
-    static func snap(_ value: Double, to step: Double) -> Double {
+    /// The real weight nearest the crown: a multiple of the step, or on a stack that starts at `start` (2.5, 7.5 …).
+    static func snap(_ value: Double, to step: Double, start: Double = 0) -> Double {
         guard step > 0 else { return value }
-        return max(0, (value / step).rounded() * step)
+        if value <= 0 { return 0 }
+        return max(0, StackGrid.nearest(value, step: step, start: start))
     }
 
     private func box(value: String, unit: String, active: Bool) -> some View {

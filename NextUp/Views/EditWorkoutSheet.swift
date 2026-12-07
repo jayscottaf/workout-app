@@ -90,8 +90,8 @@ struct EditWorkoutSheet: View {
             HStack(spacing: 8) {
                 stepper(value: set.weight <= 0 ? "BW" : Fmt.weight(set.weight), unit: set.weight <= 0 ? "body weight" : Units.symbol,
                         lessLabel: "Lower weight", moreLabel: "Raise weight",
-                        less: { set.weight = max(0, set.weight - entry.increment) },
-                        more: { set.weight += entry.increment },
+                        less: { set.weight = entry.lighter(set.weight) },
+                        more: { set.weight = entry.heavier(set.weight) },
                         type: TypeWeightAlert.label(set.weight),
                         onType: { typingWeight = set })
                 stepper(value: "\(set.reps)", unit: "reps", lessLabel: "One fewer rep", moreLabel: "One more rep",

@@ -70,6 +70,7 @@ enum Store {
         entry.repLow = planned.range.lowerBound
         entry.repHigh = planned.range.upperBound
         entry.increment = planned.increment
+        entry.stackStart = planned.start > 0 ? planned.start : nil
         entry.barWeight = nil
         if let id = planned.equipment?.id {
             let machine = (try? context.fetch(FetchDescriptor<Equipment>(predicate: #Predicate { $0.id == id })))?.first
@@ -154,6 +155,7 @@ enum Store {
         guard old != unit else { return }
         for equipment in (try? context.fetch(FetchDescriptor<Equipment>())) ?? [] {
             equipment.increment = Units.convertStep(equipment.increment, from: old, to: unit)
+            if let start = equipment.stackStart { equipment.stackStart = Units.convertStep(start, from: old, to: unit) }
         }
         for machine in (try? context.fetch(FetchDescriptor<CustomEquipment>())) ?? [] {
             machine.increment = Units.convertStep(machine.increment, from: old, to: unit)
@@ -161,6 +163,7 @@ enum Store {
         let open = (try? context.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.endedAt == nil }))) ?? []
         for entry in open.flatMap(\.allEntries) {
             entry.increment = Units.convertStep(entry.increment, from: old, to: unit)
+            if let start = entry.stackStart { entry.stackStart = Units.convertStep(start, from: old, to: unit) }
         }
         Units.current = unit
         try? context.save()
@@ -173,6 +176,20 @@ enum Store {
         entry.increment = value
         if let id = entry.equipmentID, let equipment = gym?.items.first(where: { $0.id == id }) {
             equipment.increment = value
+        }
+        try? context.save()
+    }
+
+    /// Where this weight stack's numbers begin (2.5 for a 2.5, 7.5, 12.5 … stack; 0 for the usual 5, 10, 15).
+    /// The gym's equipment remembers it for next time. Today's sets still to come move onto the stack's real weights.
+    static func setStackStart(_ value: Double, for entry: ExerciseEntry, gym: Gym?, context: ModelContext) {
+        let start: Double? = value > 0 ? value : nil
+        entry.stackStart = start
+        if let id = entry.equipmentID, let equipment = gym?.items.first(where: { $0.id == id }) {
+            equipment.stackStart = start
+        }
+        for set in entry.allSets where set.completedAt == nil && set.weight > 0 {
+            set.weight = Progression.roundTo(set.weight, entry.increment, start: value)
         }
         try? context.save()
     }
@@ -350,7 +367,7 @@ enum Store {
         let later = entry.sortedSets.filter { $0.completedAt == nil && $0.index > set.index }
         if set.weight > 0, !entry.isBodyweight, set.reps > entry.repHigh, entry.increment > 0 {
             // Past the top of the range: this weight is too light today, so the next sets go up a step.
-            let stepUp = Progression.roundTo(set.weight + entry.increment, entry.increment)
+            let stepUp = Progression.roundTo(set.weight + entry.increment, entry.increment, start: entry.stackStart ?? 0)
             for next in later where next.weight < stepUp { next.weight = stepUp }
         } else if set.weight != set.targetWeight {
             // If the weight was changed, carry it to the sets still to come.
@@ -451,7 +468,7 @@ enum Store {
             let done = entry.completedSets
             guard let top = done.map(\.weight).max(), top > 0, !done.isEmpty else { continue }
             if done.allSatisfy({ $0.reps >= entry.repHigh }) {
-                movingUp.append("\(entry.name) hit \(entry.repHigh) reps on every set, so next time it moves up to \(Fmt.lb(Progression.roundTo(top + entry.increment, entry.increment)))")
+                movingUp.append("\(entry.name) hit \(entry.repHigh) reps on every set, so next time it moves up to \(Fmt.lb(Progression.roundTo(top + entry.increment, entry.increment, start: entry.stackStart ?? 0)))")
             } else {
                 staying.append("\(entry.name) stays at \(Fmt.lb(top)) until every set reaches \(entry.repHigh)")
             }

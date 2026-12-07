@@ -37,6 +37,9 @@ final class Equipment {
     var notes: String = ""
     /// What the bar weighs on this Smith machine, in pounds. nil means the usual 25 lb.
     var barWeight: Double?
+    /// Where this weight stack's numbers begin, in pounds, when they are not multiples of the step
+    /// (2.5 for a stack marked 2.5, 7.5, 12.5 …). nil means the usual 0.
+    var stackStart: Double?
     var gym: Gym?
 
     init(typeID: String, name: String, increment: Double) {
@@ -48,9 +51,11 @@ final class Equipment {
     }
 
     var type: EquipmentType? { EquipmentCatalog.type(typeID) }
-    var info: EquipmentInfo { EquipmentInfo(id: id, typeID: typeID, name: name, increment: increment) }
+    var info: EquipmentInfo { EquipmentInfo(id: id, typeID: typeID, name: name, increment: increment, start: stackStart ?? 0) }
     /// The bar on this Smith machine, in pounds: the one you set, else the usual 25 lb.
     var smithBar: Double { barWeight ?? Plates.smithBarWeight }
+    /// Where this stack starts within one step (2.5 on a 2.5, 7.5, 12.5 … stack), 0 for the usual one.
+    var stackOffset: Double { StackGrid.offset(step: increment, start: stackStart ?? 0) }
 }
 
 @Model
@@ -126,6 +131,8 @@ final class ExerciseEntry {
     var repLow: Int = 8
     var repHigh: Int = 12
     var increment: Double = 5
+    /// Where today's weight stack starts (2.5 on a 2.5, 7.5, 12.5 … stack), in pounds. nil means 0.
+    var stackStart: Double?
     /// What the bar weighs on the Smith machine used today, in pounds, when it is not the usual one.
     var barWeight: Double?
     var restSeconds: Int = 90
@@ -158,6 +165,11 @@ final class ExerciseEntry {
         // A plate-loaded machine you added yourself.
         return exercise.equipment.hasPrefix(CustomEquipment.prefix) && exercise.equipmentType.loading == CustomEquipment.plateLoading ? 0 : nil
     }
+    /// Where today's stack starts, 0 when it is the usual 5, 10, 15.
+    var start: Double { stackStart ?? 0 }
+    /// One step lighter or heavier, landing on the stack's real weights.
+    func lighter(_ weight: Double) -> Double { StackGrid.down(weight, step: increment, start: start) }
+    func heavier(_ weight: Double) -> Double { StackGrid.up(weight, step: increment, start: start) }
     var sortedSets: [SetEntry] { allSets.sorted { $0.index < $1.index } }
     var completedSets: [SetEntry] { sortedSets.filter { $0.completedAt != nil } }
     var nextSet: SetEntry? { sortedSets.first { $0.completedAt == nil } }

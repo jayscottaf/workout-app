@@ -57,8 +57,8 @@ final class MarketingShotsTests: XCTestCase {
         if app.buttons["stepMenu"].exists {
             app.buttons["stepMenu"].tap(); sleep(1)
             shot("m11-steps-menu")
-            app.buttons["stepMenu"].firstMatch.tap()
-            if app.buttons["stepMenu"].isHittable == false { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap() }
+            // Close the menu without picking anything.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
             sleep(1)
         }
 

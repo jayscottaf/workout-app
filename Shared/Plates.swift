@@ -8,6 +8,11 @@ enum Plates {
     static var barWeight: Double { Units.isKg ? 20 * Units.lbPerKg : 45 }
     /// A typical EZ curl bar (the bent one), in pounds. They vary from about 15 to 25 lb (about 10 kg).
     static var ezBarWeight: Double { Units.isKg ? 10 * Units.lbPerKg : 20 }
+    /// A typical Smith machine bar, in pounds. They vary a lot (about 15 to 45 lb, some are counterbalanced),
+    /// so each gym's Smith machine can set its own; check the sticker on the machine.
+    static let smithBarWeight: Double = 25
+    /// Common Smith machine bar weights, in pounds, to pick from. 0 is a counterbalanced bar.
+    static let smithBarChoices: [Double] = [0, 15, 20, 25, 30, 35, 45]
     /// The plates most gyms have, heaviest first, in pounds.
     static let standard: [Double] = [45, 35, 25, 10, 5, 2.5]
     /// Kilogram plates, heaviest first, in kilograms.
@@ -26,6 +31,7 @@ enum Plates {
         switch typeID {
         case "barbell": return barWeight
         case "ezBar": return ezBarWeight
+        case "smith": return smithBarWeight
         case "legPress", "hackSquat", "rowMachine": return 0
         default: return nil
         }

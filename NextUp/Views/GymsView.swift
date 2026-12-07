@@ -350,6 +350,19 @@ struct EquipmentEditSheet: View {
                          ? "This machine keeps its own history, because the same number on a different machine is not the same effort."
                          : "Free weights share one history across all your gyms. Only the step size is specific to this gym.")
                 }
+                if equipment.typeID == "smith" {
+                    Section {
+                        Picker("Bar weighs", selection: Binding(get: { equipment.smithBar },
+                                                               set: { equipment.barWeight = $0 })) {
+                            ForEach(Plates.smithBarChoices, id: \.self) { choice in
+                                Text(choice == 0 ? "Counterbalanced (0)" : Fmt.lb(choice)).tag(choice)
+                            }
+                        }
+                        .accessibilityIdentifier("smithBarPicker")
+                    } footer: {
+                        Text("Used to work out the plates for each side. Smith bars differ from gym to gym; the weight is often on a sticker on the machine.")
+                    }
+                }
                 Section {
                     TextField("Seat 4, back pad 2", text: $equipment.notes, axis: .vertical)
                         .accessibilityIdentifier("equipmentNotes")

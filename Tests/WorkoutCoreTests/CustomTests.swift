@@ -66,6 +66,14 @@ final class CustomTests: XCTestCase {
 final class NewEquipmentTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
+    func testSmithMachinePlatesStartFromA25PoundBar() {
+        XCTAssertEqual(Plates.bar(forEquipment: "smith"), 25)
+        XCTAssertEqual(Plates.text(total: 135, bar: 25), "Each side: 45 + 10")
+        XCTAssertEqual(Plates.text(total: 25, bar: 25), "Just the bar")
+        // A counterbalanced Smith bar counts for nothing.
+        XCTAssertEqual(Plates.text(total: 90, bar: 0), "Each side: 45")
+    }
+
     func testEZBarPlatesStartFromTheLighterBar() {
         XCTAssertEqual(Plates.bar(forEquipment: "ezBar"), 20)
         // 70 lb on a 20 lb EZ bar is 25 a side.

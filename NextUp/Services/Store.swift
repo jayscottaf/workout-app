@@ -70,6 +70,11 @@ enum Store {
         entry.repLow = planned.range.lowerBound
         entry.repHigh = planned.range.upperBound
         entry.increment = planned.increment
+        entry.barWeight = nil
+        if let id = planned.equipment?.id {
+            let machine = (try? context.fetch(FetchDescriptor<Equipment>(predicate: #Predicate { $0.id == id })))?.first
+            entry.barWeight = machine?.barWeight
+        }
         entry.restSeconds = planned.restSeconds
         entry.explanation = planned.suggestion.explanation
         entry.kindRaw = planned.suggestion.kind.rawValue
@@ -168,6 +173,16 @@ enum Store {
         entry.increment = value
         if let id = entry.equipmentID, let equipment = gym?.items.first(where: { $0.id == id }) {
             equipment.increment = value
+        }
+        try? context.save()
+    }
+
+    /// What the Smith machine's bar weighs, in pounds. The gym's Smith machine remembers it for next time.
+    static func setBarWeight(_ value: Double, for entry: ExerciseEntry, gym: Gym?, context: ModelContext) {
+        guard value >= 0 else { return }
+        entry.barWeight = value
+        if let id = entry.equipmentID, let equipment = gym?.items.first(where: { $0.id == id }) {
+            equipment.barWeight = value
         }
         try? context.save()
     }

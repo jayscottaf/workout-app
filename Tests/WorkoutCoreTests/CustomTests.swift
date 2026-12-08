@@ -108,7 +108,7 @@ final class NewEquipmentTests: XCTestCase {
         XCTAssertEqual(EquipmentCatalog.type("legPress")?.hasSettings, true)
         XCTAssertEqual(EquipmentCatalog.type("dumbbells")?.hasSettings, false)
         XCTAssertEqual(EquipmentCatalog.type("pullupBar")?.hasSettings, false)
-        XCTAssertEqual(machine.hasSettings, true)
+        XCTAssertEqual(EquipmentType(id: "custom-m9", name: "Glute machine", category: .machine, defaultIncrement: 10, loading: "Weight stack").hasSettings, true)
         let chair = EquipmentType(id: "custom-b1", name: "Roman chair", category: .bodyweight, defaultIncrement: 5, loading: "Body weight")
         XCTAssertEqual(chair.hasSettings, true)
         XCTAssertEqual(EquipmentCatalog.bodyweight.hasSettings, false)

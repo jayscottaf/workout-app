@@ -217,13 +217,14 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 30))
         app.buttons["Settings"].tap()
 
+        // The row is far down a lazy form, so it only exists once scrolled to. Let the sheet settle first.
+        sleep(1)
         let custom = app.buttons["customList"]
-        XCTAssertTrue(custom.waitForExistence(timeout: 10))
-        // A tap during scroll momentum, or while the sheet is still settling, can be swallowed:
-        // scroll to the row, let it settle, tap, and try again (up to three times) until the list opens.
+        // A tap during scroll momentum can be swallowed: scroll to the row, let it settle, tap,
+        // and try again (up to three times) until the list opens.
         let create = app.buttons["Create an exercise"]
         for _ in 0..<3 where !create.exists {
-            for _ in 0..<6 where custom.exists && !custom.isHittable { app.swipeUp() }
+            for _ in 0..<10 where !(custom.exists && custom.isHittable) { app.swipeUp() }
             sleep(1)
             if custom.exists && custom.isHittable { custom.tap() }
             _ = create.waitForExistence(timeout: 4)

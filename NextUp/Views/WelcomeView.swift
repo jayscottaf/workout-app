@@ -11,6 +11,7 @@ struct WelcomeView: View {
     @AppStorage(seenKey) private var seen = false
     @AppStorage("weeklyGoal") private var weeklyGoal = 3
     @AppStorage(Units.key) private var unitRaw = WeightUnit.lb.rawValue
+    @AppStorage(LifterProfile.sexKey) private var sexRaw = LifterSex.unspecified.rawValue
     @State private var gymName = ""
     @AppStorage(CoachSetting.enabledKey) private var coachEnabled = false
     @AppStorage(CoachSetting.timeKey) private var coachMinute = CoachSetting.defaultTime
@@ -47,6 +48,19 @@ struct WelcomeView: View {
                     .accessibilityIdentifier("welcomeUnit")
                 } header: {
                     Text("Weights")
+                }
+
+                Section {
+                    Picker("Sex", selection: $sexRaw) {
+                        ForEach(LifterSex.allCases, id: \.self) { sex in
+                            Text(sex.title).tag(sex.rawValue)
+                        }
+                    }
+                    .accessibilityIdentifier("welcomeSex")
+                } header: {
+                    Text("Starting weights")
+                } footer: {
+                    Text("Optional. It only sets how light the first guess is the first time you do an exercise. After that, your own sets decide. It stays on this iPhone, and you can change it in Settings.")
                 }
 
                 Section {

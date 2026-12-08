@@ -66,7 +66,12 @@ enum Progression {
         let step = timed ? 5 : 1
 
         guard let last = sessions.first, !last.sets.isEmpty else {
-            let weight = bodyweight ? 0 : roundTo(starterWeight, increment, start: start)
+            var weight = bodyweight ? 0 : roundTo(starterWeight, increment, start: start)
+            // A small starting guess can round to nothing on big steps: start on the lightest real weight instead.
+            if !bodyweight, starterWeight > 0, weight <= 0, increment > 0 {
+                let offset = StackGrid.offset(step: increment, start: start)
+                weight = offset > 0 ? offset : increment
+            }
             let targets = Array(repeating: SetTarget(weight: weight, reps: low), count: 3)
             let text = timed && bodyweight
                 ? "First time logging this. Hold for \(low) seconds with good form."

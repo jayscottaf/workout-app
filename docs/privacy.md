@@ -3,13 +3,13 @@
 
 # Next Up: Workout Log App privacy policy
 
-Last updated: November 27, 2026
+Last updated: December 8, 2026
 
 Next Up is a workout log for iPhone and Apple Watch. The short version: your workouts stay on your devices and in your own iCloud. The app has no accounts, no ads, no analytics and no tracking, and it does not send your information to the developer or to anyone else.
 
 ## What the app stores
 
-The workouts you log (exercises, sets, weights, reps and dates), your gyms and their equipment, the exercises and machines you add, and your settings (such as your weekly goal and rest timer). All of this is saved on your iPhone and shared with your own Apple Watch so you can log from your wrist. If iCloud is turned on for the app, your workouts, gyms and exercises are also kept in your own private iCloud account so they appear on your other iPhones and survive a new phone. Only you can see that copy; the developer cannot. Your settings stay on the iPhone. Data on the iPhone is removed if you delete the app, and the iCloud copy can be deleted in iPhone Settings, under your name, iCloud.
+The workouts you log (exercises, sets, weights, reps and dates), your gyms and their equipment, the exercises and machines you add, and your settings (such as your weekly goal, rest timer and, if you choose to answer it, your sex, which is used only to pick lighter or heavier first-time weights). All of this is saved on your iPhone and shared with your own Apple Watch so you can log from your wrist. If iCloud is turned on for the app, your workouts, gyms and exercises are also kept in your own private iCloud account so they appear on your other iPhones and survive a new phone. Only you can see that copy; the developer cannot. Your settings stay on the iPhone. Data on the iPhone is removed if you delete the app, and the iCloud copy can be deleted in iPhone Settings, under your name, iCloud.
 
 ## Apple Health
 

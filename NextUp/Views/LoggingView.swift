@@ -382,7 +382,7 @@ struct LoggingView: View {
                 }
             }
 
-            formCard(entry)
+            formCard(entry, pairing: entry.exercise.flatMap { ExerciseStyle.pairing($0, among: entries.compactMap(\.exercise)) }?.text)
 
             if entry.isDone {
                 if let next = entries.indices.first(where: { !entries[$0].isDone }) {
@@ -501,7 +501,7 @@ struct LoggingView: View {
     }
 
     /// Short form cues, closed by default, and a YouTube search for the exercise.
-    private func formCard(_ entry: ExerciseEntry) -> some View {
+    private func formCard(_ entry: ExerciseEntry, pairing: String? = nil) -> some View {
         let tips = FormTips.tips(for: entry.exerciseID)
         let open = openTips.contains(entry.persistentModelID)
         return VStack(alignment: .leading, spacing: 10) {
@@ -532,6 +532,13 @@ struct LoggingView: View {
                             .scaledFont(15)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                }
+                if let pairing {
+                    Label(pairing, systemImage: "arrow.left.arrow.right")
+                        .scaledFont(14)
+                        .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("formPairing")
                 }
                 Button {
                     let query = "\(entry.name) proper form".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""

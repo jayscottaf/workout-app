@@ -35,7 +35,8 @@ struct TodayEditSheet: View {
                         NavigationLink {
                             swapList(for: index)
                         } label: {
-                            row(item, overlap: Overlap.find(item.exercise, among: items.prefix(index).map(\.exercise), kept: kept))
+                            row(item, overlap: Overlap.find(item.exercise, among: items.prefix(index).map(\.exercise), kept: kept),
+                                pairing: ExerciseStyle.pairing(item.exercise, among: items.prefix(index).map(\.exercise))?.text)
                         }
                         .accessibilityIdentifier("todayRow-\(item.exercise.id)")
                     }
@@ -88,7 +89,7 @@ struct TodayEditSheet: View {
         }
     }
 
-    private func row(_ item: PlannedExercise, overlap: Overlap?) -> some View {
+    private func row(_ item: PlannedExercise, overlap: Overlap?, pairing: String?) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(item.exercise.name)
             Text("\(item.exercise.muscle.title) · \(item.exercise.equipmentType.name)")
@@ -104,6 +105,11 @@ struct TodayEditSheet: View {
                 .font(.footnote.weight(.semibold))
                 .buttonStyle(.borderless)
                 .accessibilityIdentifier("todayKeepBoth")
+            } else if let pairing {
+                Label(pairing, systemImage: "arrow.left.arrow.right")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("todayPairing")
             }
         }
         .padding(.vertical, 2)

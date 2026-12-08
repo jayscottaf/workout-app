@@ -122,6 +122,10 @@ struct DayEditor: View {
                                 }
                                 .font(.footnote.weight(.semibold))
                                 .buttonStyle(.borderless)
+                            } else if let pairing = ExerciseStyle.pairing(exercise, among: day.items.prefix(index).compactMap { ExerciseCatalog.exercise($0.exercise) }) {
+                                Label(pairing.text, systemImage: "arrow.left.arrow.right")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
                             }
                         }
                     }

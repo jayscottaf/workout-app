@@ -375,7 +375,9 @@ final class WalkthroughTests: XCTestCase {
         shot("35-still-to-hit")
     }
 
-    /// Back & biceps has two rows: the heads-up, tap-to-open tags, Edit today, Undo and Keep both.
+    /// Back & biceps pairs a seated cable row with a one-arm dumbbell row: different enough, so no heads-up,
+    /// and Edit today says how they differ. Adding a barbell row (same job as the dumbbell row) brings the
+    /// heads-up and Keep both back. Also: tap-to-open tags and Undo.
     @MainActor
     func testEditTodayAndKeepBoth() {
         let app = XCUIApplication()
@@ -384,7 +386,8 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(app.buttons["startWorkout"].waitForExistence(timeout: 30))
         app.buttons["Do a different day instead"].tap()
         app.buttons["Back & biceps"].tap()
-        XCTAssertTrue(app.otherElements["planOverlap"].waitForExistence(timeout: 5) || app.buttons["keepBoth"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["editToday"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["keepBoth"].exists)
 
         app.buttons["tag-biceps"].tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Brachialis'")).firstMatch.waitForExistence(timeout: 5))
@@ -393,19 +396,29 @@ final class WalkthroughTests: XCTestCase {
         app.buttons["editToday"].tap()
         let row = app.buttons["todayRow-db_row"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.label.contains("Pairs well with Seated cable row"), row.label)
         shot("41-edit-today")
         row.swipeLeft()
         app.buttons["Delete"].tap()
         app.buttons["todayDone"].tap()
         XCTAssertTrue(app.buttons["undoToday"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["keepBoth"].exists)
         shot("42-changed-for-today")
-
         app.buttons["undoToday"].tap()
+
+        app.buttons["editToday"].tap()
+        XCTAssertTrue(app.buttons["todayAdd"].waitForExistence(timeout: 5))
+        app.buttons["todayAdd"].tap()
+        search(app, "barbell row")
+        let barbellRow = app.buttons["add-bb_row"]
+        XCTAssertTrue(barbellRow.waitForExistence(timeout: 5))
+        XCTAssertTrue(barbellRow.label.contains("Same job as"), barbellRow.label)
+        barbellRow.tap()
+        app.buttons["todayDone"].tap()
         XCTAssertTrue(app.buttons["keepBoth"].waitForExistence(timeout: 5))
+        shot("43-same-job")
         app.buttons["keepBoth"].tap()
         XCTAssertFalse(app.buttons["keepBoth"].waitForExistence(timeout: 2))
-        shot("43-kept-both")
+        shot("44-kept-both")
     }
 
     /// Screen polish: the workout screen, rest timer and Today, at the normal text size and

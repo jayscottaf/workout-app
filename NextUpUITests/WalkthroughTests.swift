@@ -224,9 +224,10 @@ final class WalkthroughTests: XCTestCase {
         // and try again (up to three times) until the list opens.
         let create = app.buttons["Create an exercise"]
         for _ in 0..<3 where !create.exists {
-            for _ in 0..<10 where !(custom.exists && custom.isHittable) { app.swipeUp() }
+            // Same scroll as before (isHittable can stay false for this row even when it is on screen).
+            for _ in 0..<6 where !custom.isHittable { app.swipeUp() }
             sleep(1)
-            if custom.exists && custom.isHittable { custom.tap() }
+            if custom.exists { custom.tap() }
             _ = create.waitForExistence(timeout: 4)
         }
         XCTAssertTrue(create.waitForExistence(timeout: 5))

@@ -33,6 +33,8 @@ struct TodayView: View {
     @State private var editingToday = false
     /// The muscle tag that is open to show its parts (upper, middle, lower chest...).
     @State private var openTag: Muscle?
+    /// A muscle part with nothing today that you tapped, to pick an exercise for it.
+    @State private var focusPart: MusclePart?
 
     private var currentGym: Gym? {
         gyms.first { $0.id.uuidString == currentGymID } ?? gyms.first
@@ -89,6 +91,18 @@ struct TodayView: View {
                 } else {
                     customPlan = edited
                 }
+            }
+        }
+        .sheet(item: $focusPart) { part in
+            AddExerciseSheet(gym: gym, excluded: Set(plan.map(\.exercise.id)), current: plan.map(\.exercise.id),
+                             focus: part) { exercise in
+                // Added for today only, as an extra: done here, it comes back next time on this day.
+                var added = Planner.planExercise(exercise, slotID: nil, gym: gym?.info, history: history,
+                                                 rangeOverrides: overrides, quick: false)
+                added.isExtra = true
+                customPlan = plan + [added]
+                focusPart = nil
+                Haptics.tap()
             }
         }
         // Today's edits belong to this day at this gym.
@@ -316,14 +330,34 @@ struct TodayView: View {
                 if let muscle = openTag, muscles.contains(muscle) {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(MuscleParts.breakdown(ids, muscle: muscle), id: \.part) { row in
-                            (Text("\(row.part): ").bold()
-                             + Text(row.exercises.isEmpty ? "nothing today" : row.exercises.joined(separator: ", ")))
-                                .scaledFont(13)
-                                .foregroundStyle(row.exercises.isEmpty ? Theme.onVoltSoft : Theme.onVolt)
-                                .fixedSize(horizontal: false, vertical: true)
+                            if row.exercises.isEmpty {
+                                // A part nothing works today: tap to pick something for it. No warning, just an offer.
+                                Button {
+                                    focusPart = MusclePart(muscle: muscle, name: row.part)
+                                } label: {
+                                    (Text("\(row.part): ").bold().foregroundStyle(Theme.onVolt)
+                                     + Text("nothing today · ")
+                                     + Text(Image(systemName: "plus")).bold().foregroundStyle(Theme.onVolt)
+                                     + Text(" Add one").bold().underline().foregroundStyle(Theme.onVolt))
+                                        .scaledFont(13)
+                                        .foregroundStyle(Theme.onVoltSoft)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .frame(minHeight: 32, alignment: .leading)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("\(MuscleParts.label(row.part, of: muscle)): nothing today. Add one")
+                                .accessibilityHint("Shows exercises for it that this gym has")
+                                .accessibilityIdentifier("addPart-\(row.part)")
+                            } else {
+                                (Text("\(row.part): ").bold() + Text(row.exercises.joined(separator: ", ")))
+                                    .scaledFont(13)
+                                    .foregroundStyle(Theme.onVolt)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                     }
-                    .accessibilityElement(children: .combine)
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("tagParts")
                 }
             }

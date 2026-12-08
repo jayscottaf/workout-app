@@ -113,4 +113,22 @@ final class MuscleTests: XCTestCase {
             XCTAssertFalse(FormTips.tips(for: exercise.id).isEmpty, exercise.id)
         }
     }
+
+    func testExercisesForAMissedPartAreWhatTheGymHasDoneOnesFirst() {
+        let brachialis = MusclePart(muscle: .biceps, name: "Brachialis")
+        let gym = GymInfo(id: UUID(), name: "Gym", equipment: [EquipmentInfo(id: UUID(), typeID: "cable", name: "Cable", increment: 5)])
+        let options = MuscleParts.exercises(for: brachialis, gym: gym, history: History([]))
+        XCTAssertFalse(options.isEmpty)
+        XCTAssertTrue(options.allSatisfy { MuscleParts.parts(for: $0).contains(brachialis) && Planner.isAvailable($0, gym: gym) })
+        XCTAssertTrue(options.contains { $0.id == "rope_hammer" })
+        // Already in today's list: left out.
+        XCTAssertFalse(MuscleParts.exercises(for: brachialis, gym: gym, history: History([]), excluding: ["rope_hammer"])
+            .contains { $0.id == "rope_hammer" })
+        // One you have done comes first.
+        let done = EntryRecord(exerciseID: "cable_reverse_curl", historyKey: "cable_reverse_curl", slotID: nil,
+                               sets: [SetRecord(weight: 25, reps: 12)])
+        let history = History([WorkoutRecord(date: Date(), day: nil, gymID: nil, entries: [done])])
+        let ranked = MuscleParts.exercises(for: brachialis, gym: nil, history: history)
+        XCTAssertEqual(ranked.first?.id, "cable_reverse_curl")
+    }
 }

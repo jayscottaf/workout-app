@@ -222,9 +222,11 @@ struct Overlap: Equatable {
 }
 
 /// One part of a muscle that some exercises work harder than others, for example the upper chest.
-struct MusclePart: Hashable {
+struct MusclePart: Hashable, Identifiable {
     var muscle: Muscle
     var name: String
+
+    var id: String { "\(muscle.rawValue).\(name)" }
 }
 
 /// Parts of a muscle that the choice of exercise shifts the work toward. Not isolation: a flat press
@@ -283,6 +285,24 @@ enum MuscleParts {
             let names = exercises.filter { parts(for: $0).contains(MusclePart(muscle: muscle, name: part)) }.map(\.name)
             return (part, names)
         }
+    }
+
+    /// Exercises that focus on one part and that this gym can do, for "Add one" on a part with nothing today.
+    /// Ones you have done before come first, then the everyday ones, then the rest A–Z.
+    static func exercises(for part: MusclePart, gym: GymInfo?, history: History, excluding: Set<String> = []) -> [ExerciseDef] {
+        let matching = ExerciseCatalog.all.filter {
+            !excluding.contains($0.id) && !ExerciseCatalog.isRetired($0.id)
+                && parts(for: $0).contains(part) && Planner.isAvailable($0, gym: gym)
+        }
+        func familiar(_ exercise: ExerciseDef) -> Bool {
+            history.hasHistory(HistoryKey.make(exerciseID: exercise.id,
+                                               equipment: Planner.equipment(for: exercise, gym: gym, history: history)))
+        }
+        let done = matching.filter(familiar)
+        let rest = matching.filter { !familiar($0) }
+        let everyday = rest.filter { !ExerciseCatalog.moreIDs.contains($0.id) }
+        let more = rest.filter { ExerciseCatalog.moreIDs.contains($0.id) }.sorted { $0.name < $1.name }
+        return done + everyday + more
     }
 
     /// For one muscle: sets per part from (exercise, set count) pairs.

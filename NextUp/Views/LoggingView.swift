@@ -130,9 +130,10 @@ struct LoggingView: View {
             }
         }
         .modifier(TypeWeightAlert(typing: $typingWeight))
-        .alert("Machine settings", isPresented: Binding(get: { editingNotes != nil }, set: { if !$0 { editingNotes = nil } }),
+        .alert(editingNotes?.type?.settingsTitle ?? "Machine settings",
+               isPresented: Binding(get: { editingNotes != nil }, set: { if !$0 { editingNotes = nil } }),
                presenting: editingNotes) { machine in
-            TextField("Seat 4, back pad 2", text: $notesDraft)
+            TextField(machine.type?.settingsExample ?? "Seat 4, back pad 2", text: $notesDraft)
                 .accessibilityIdentifier("machineNotesField")
             Button("Save") {
                 machine.notes = notesDraft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -421,16 +422,16 @@ struct LoggingView: View {
         stepMenu(entry)
     }
 
-    /// Your settings for this machine at this gym ("Seat 4, back pad 2"). Machines only.
+    /// Your settings for this machine at this gym ("Seat 4, back pad 2"), or a bench's pad height ("Pad height 3").
     @ViewBuilder
     private func machineNotes(_ entry: ExerciseEntry) -> some View {
         if let id = entry.equipmentID, let machine = gym?.items.first(where: { $0.id == id }),
-           machine.type?.category == .machine {
+           let type = machine.type, type.hasSettings {
             Button {
                 notesDraft = machine.notes
                 editingNotes = machine
             } label: {
-                Label(machine.notes.isEmpty ? "Add machine settings" : machine.notes,
+                Label(machine.notes.isEmpty ? (type.category == .machine ? "Add machine settings" : "Add pad height") : machine.notes,
                       systemImage: machine.notes.isEmpty ? "plus.circle" : "slider.horizontal.3")
                     .scaledFont(13, weight: .semibold)
                     .foregroundStyle(machine.notes.isEmpty ? Theme.muted : Theme.text)
@@ -439,7 +440,8 @@ struct LoggingView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(machine.notes.isEmpty ? "Add settings for this machine" : "Machine settings: \(machine.notes). Edit")
+            .accessibilityLabel(machine.notes.isEmpty ? "Add settings for this \(type.category == .machine ? "machine" : "bench")"
+                                : "\(type.settingsTitle): \(machine.notes). Edit")
             .accessibilityIdentifier("machineNotes")
         }
     }

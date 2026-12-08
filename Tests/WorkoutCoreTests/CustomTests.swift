@@ -99,4 +99,18 @@ final class NewEquipmentTests: XCTestCase {
         XCTAssertEqual(b.targets.map(\.weight), [0, 0, 0])
         XCTAssertTrue(b.explanation.contains("hold a plate"))
     }
+
+    /// The back extension bench has a numbered pad, so it gets a settings line like a machine does.
+    func testPadHeightStationsHaveSettings() {
+        XCTAssertEqual(EquipmentCatalog.type("backExtension")?.hasSettings, true)
+        XCTAssertEqual(EquipmentCatalog.type("backExtension")?.settingsExample, "Pad height 3")
+        XCTAssertEqual(EquipmentCatalog.type("ghd")?.hasSettings, true)
+        XCTAssertEqual(EquipmentCatalog.type("legPress")?.hasSettings, true)
+        XCTAssertEqual(EquipmentCatalog.type("dumbbells")?.hasSettings, false)
+        XCTAssertEqual(EquipmentCatalog.type("pullupBar")?.hasSettings, false)
+        XCTAssertEqual(EquipmentType(id: "custom-m9", name: "Glute machine", category: .machine, defaultIncrement: 10, loading: "Weight stack").hasSettings, true)
+        let chair = EquipmentType(id: "custom-b1", name: "Roman chair", category: .bodyweight, defaultIncrement: 5, loading: "Body weight")
+        XCTAssertEqual(chair.hasSettings, true)
+        XCTAssertEqual(EquipmentCatalog.bodyweight.hasSettings, false)
+    }
 }

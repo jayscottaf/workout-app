@@ -9,7 +9,9 @@ Next Up is a workout log for iPhone and Apple Watch. The short version: your wor
 
 ## What the app stores
 
-The workouts you log (exercises, sets, weights, reps and dates), your gyms and their equipment, the exercises and machines you add, and your settings (such as your weekly goal, rest timer and, if you choose to answer it, your sex, which is used only to pick lighter or heavier first-time weights). All of this is saved on your iPhone and shared with your own Apple Watch so you can log from your wrist. If iCloud is turned on for the app, your workouts, gyms and exercises are also kept in your own private iCloud account so they appear on your other iPhones and survive a new phone. Only you can see that copy; the developer cannot. Your settings stay on the iPhone. Data on the iPhone is removed if you delete the app, and the iCloud copy can be deleted in iPhone Settings, under your name, iCloud.
+The workouts you log (exercises, sets, weights, reps and dates), your gyms and their equipment, the exercises and machines you add, and your settings (such as your weekly goal and rest timer). All of this is saved on your iPhone and shared with your own Apple Watch so you can log from your wrist. If iCloud is turned on for the app, your workouts, gyms and exercises are also kept in your own private iCloud account so they appear on your other iPhones and survive a new phone. Only you can see that copy; the developer cannot. Your settings stay on the iPhone. Data on the iPhone is removed if you delete the app, and the iCloud copy can be deleted in iPhone Settings, under your name, iCloud.
+
+Setup and Settings also ask an optional question about your sex. If you answer it, the answer is used for one thing only: with Female picked, the first suggested weight for an exercise you have never logged starts lighter. It is kept only on your iPhone. It is not sent to your Apple Watch, not stored in iCloud, not included in exports, and never sent to the developer or anyone else. You can change it, or set it back to Prefer not to say, at any time in Settings.
 
 ## Apple Health
 

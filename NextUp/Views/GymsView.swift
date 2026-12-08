@@ -380,7 +380,7 @@ struct EquipmentEditSheet: View {
                     }
                 }
                 Section {
-                    TextField("Seat 4, back pad 2", text: $equipment.notes, axis: .vertical)
+                    TextField(equipment.type?.settingsExample ?? "Seat 4, back pad 2", text: $equipment.notes, axis: .vertical)
                         .accessibilityIdentifier("equipmentNotes")
                 } header: {
                     Text("Your settings")

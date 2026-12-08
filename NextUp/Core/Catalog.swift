@@ -81,10 +81,26 @@ struct EquipmentType: Identifiable, Hashable {
     /// The starting weight step in the unit chosen in Settings, saved in pounds (5 lb, or 2.5 kg).
     /// Machines you added already have a step you chose, so it is used as is.
     var step: Double { id.hasPrefix("custom-") ? defaultIncrement : Units.step(defaultIncrement) }
+
+    /// Something you set before you start (seat, pad, pin): every machine, benches with a pad height,
+    /// and body weight stations you added yourself (a Roman chair, say). Free weights and bars have nothing to set.
+    var hasSettings: Bool {
+        category == .machine || EquipmentCatalog.padHeightIDs.contains(id)
+            || (category == .bodyweight && id.hasPrefix("custom-"))
+    }
+
+    /// Example text for "Your settings" on this equipment.
+    var settingsExample: String { category == .bodyweight ? "Pad height 3" : "Seat 4, back pad 2" }
+
+    /// What the settings line is called on the workout screen.
+    var settingsTitle: String { category == .machine ? "Machine settings" : "Your settings" }
 }
 
 enum EquipmentCatalog {
     static let bodyweightID = "bodyweight"
+
+    /// Body weight stations with a numbered pad or pin to set (back extension, GHD).
+    static let padHeightIDs: Set<String> = ["backExtension", "ghd"]
 
     /// Machines you added yourself. Filled in from saved data when the app starts.
     static var custom: [EquipmentType] = []

@@ -151,6 +151,7 @@ struct SettingsView: View {
     @AppStorage("absEveryDays") private var absEveryDays = 3
     @AppStorage(RestSetting.key) private var restSeconds = 0
     @AppStorage(Units.key) private var unitRaw = WeightUnit.lb.rawValue
+    @AppStorage(LifterProfile.sexKey) private var sexRaw = LifterSex.unspecified.rawValue
 
     @AppStorage("keptPairs") private var keptPairs = ""
     @AppStorage(CoachSetting.enabledKey) private var coachEnabled = false
@@ -210,6 +211,19 @@ struct SettingsView: View {
                     Text("Units")
                 } footer: {
                     Text("Changes how weights are shown and typed, the plates you load (20 kg bar and kilogram plates) and the weight steps (5 lb becomes 2.5 kg). Your logged workouts are not changed.")
+                }
+
+                Section {
+                    Picker("Sex", selection: $sexRaw) {
+                        ForEach(LifterSex.allCases, id: \.self) { sex in
+                            Text(sex.title).tag(sex.rawValue)
+                        }
+                    }
+                    .accessibilityIdentifier("lifterSex")
+                } header: {
+                    Text("Starting weights")
+                } footer: {
+                    Text("Optional. Only used for the light first guess on an exercise you have never logged: with Female picked, it starts lighter. Exercises you have logged go by your own sets. Kept on this iPhone only.")
                 }
 
                 Section {

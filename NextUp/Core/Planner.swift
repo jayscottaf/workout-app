@@ -146,7 +146,7 @@ enum Planner {
         let start = equipment?.start ?? 0
         let suggestion = Progression.suggest(sessions: history.sessions(for: key), range: range, increment: increment, start: start,
                                              starterWeight: StarterWeights.weight(for: exercise), bodyweight: exercise.isBodyweight,
-                                             timed: exercise.isTimed, setCount: quick ? 2 : nil, now: now)
+                                             timed: exercise.isTimed, assisted: exercise.isAssisted, setCount: quick ? 2 : nil, now: now)
         return PlannedExercise(exercise: exercise, slotID: slotID, equipment: equipment, historyKey: key, range: range,
                                increment: increment, start: start, restSeconds: quick ? 60 : exercise.restSeconds, suggestion: suggestion)
     }

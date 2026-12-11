@@ -381,10 +381,13 @@ enum Store {
         set.completedAt = date
         set.prKindRaw = kind?.rawValue
         let later = entry.sortedSets.filter { $0.completedAt == nil && $0.index > set.index }
-        if set.weight > 0, !entry.isBodyweight, set.reps > entry.repHigh, entry.increment > 0 {
-            // Past the top of the range: this weight is too light today, so the next sets go up a step.
-            let stepUp = Progression.roundTo(set.weight + entry.increment, entry.increment, start: entry.stackStart ?? 0)
-            for next in later where next.weight < stepUp { next.weight = stepUp }
+        if let stepUp = Progression.weightAfterTopSet(weight: set.weight, reps: set.reps, repHigh: entry.repHigh,
+                                                      increment: entry.increment, start: entry.stackStart ?? 0,
+                                                      isBodyweight: entry.isBodyweight,
+                                                      assisted: entry.exercise?.isAssisted ?? false) {
+            // Reached the top of the range: the next sets go up a step (less help on assisted machines).
+            let assisted = entry.exercise?.isAssisted ?? false
+            for next in later where assisted ? next.weight > stepUp : next.weight < stepUp { next.weight = stepUp }
         } else if set.weight != set.targetWeight {
             // If the weight was changed, carry it to the sets still to come.
             for next in later { next.weight = set.weight }

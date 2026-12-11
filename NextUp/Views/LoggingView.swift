@@ -787,7 +787,8 @@ struct LoggingView: View {
                 CapsLabel("Set \(set.index + 1)", color: Theme.volt)
                 Spacer()
                 // Compare what is on screen now, not the original plan, so the line never says "lighter" over a heavier weight.
-                Text(SetTarget(weight: set.weight, reps: set.reps, lastWeight: set.lastWeight, lastReps: set.lastReps).beatText)
+                Text(SetTarget(weight: set.weight, reps: set.reps, lastWeight: set.lastWeight, lastReps: set.lastReps,
+                               assisted: entry.exercise?.isAssisted ?? false).beatText)
                     .scaledFont(13)
                     .foregroundStyle(Theme.muted)
                     .multilineTextAlignment(.trailing)

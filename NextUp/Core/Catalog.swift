@@ -178,6 +178,8 @@ struct ExerciseDef: Identifiable, Hashable {
     var restSeconds: Int { compound ? 120 : 75 }
     /// Holds like the plank are logged in seconds: repLow...repHigh is a time, and "reps" on a set means seconds.
     var isTimed: Bool { pattern == ExerciseDef.holdPattern }
+    /// Assisted pull-up and dip machines: the weight is help, so going up means less of it.
+    var isAssisted: Bool { equipment == "assistedPullup" }
     static let holdPattern = "core_hold"
 }
 

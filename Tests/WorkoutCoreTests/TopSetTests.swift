@@ -27,7 +27,7 @@ final class TopSetTests: XCTestCase {
     }
 
     func testSmithAndBarbellUseTheirStep() {
-        XCTAssertEqual(Progression.weightAfterTopSet(weight: 75, reps: 10, repHigh: 10, increment: 10), 85)
+        XCTAssertEqual(Progression.weightAfterTopSet(weight: 80, reps: 10, repHigh: 10, increment: 10), 90)
     }
 
     func testBodyweightAndNoWeightStayPut() {

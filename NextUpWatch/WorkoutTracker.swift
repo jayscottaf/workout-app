@@ -123,9 +123,16 @@ final class RestClock: ObservableObject {
     var onChange: ((WatchRest) -> Void)?
 
     var isRunning: Bool { endDate != nil }
+    /// After rest ends the countdown keeps counting up ("+0:01"…) for this long, then goes away by itself.
+    static let overtimeLimit: TimeInterval = 10 * 60
 
     func remaining(at date: Date = Date()) -> TimeInterval {
         max(0, endDate?.timeIntervalSince(date) ?? 0)
+    }
+
+    /// Seconds since rest ended (0 while still counting down).
+    func overtime(at date: Date = Date()) -> TimeInterval {
+        max(0, endDate.map { date.timeIntervalSince($0) } ?? 0)
     }
 
     func start(seconds: Int) {
@@ -136,10 +143,16 @@ final class RestClock: ObservableObject {
         changed()
     }
 
+    /// +15 s. Once rest is over it starts a fresh 15 s countdown from now.
     func add(seconds: Int) {
         guard let endDate else { return }
-        self.endDate = endDate.addingTimeInterval(TimeInterval(seconds))
-        total += TimeInterval(seconds)
+        if endDate <= Date() {
+            self.endDate = Date().addingTimeInterval(TimeInterval(seconds))
+            total = TimeInterval(seconds)
+        } else {
+            self.endDate = endDate.addingTimeInterval(TimeInterval(seconds))
+            total += TimeInterval(seconds)
+        }
         schedule()
         changed()
     }
@@ -154,7 +167,7 @@ final class RestClock: ObservableObject {
     func follow(_ rest: WatchRest) {
         if let changedAt, rest.changedAt <= changedAt { return }
         changedAt = rest.changedAt
-        guard let end = rest.endsAt, end > Date() else {
+        guard let end = rest.endsAt, end > Date().addingTimeInterval(-Self.overtimeLimit) else {
             clear()
             return
         }
@@ -175,15 +188,30 @@ final class RestClock: ObservableObject {
         endDate = nil
     }
 
+    /// A tap on the wrist when rest ends (unless it already has), then the count-up goes away after `overtimeLimit`.
     private func schedule() {
         timer?.invalidate()
         guard let endDate else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: max(0.1, endDate.timeIntervalSinceNow), repeats: false) { [weak self] _ in
+        let left = endDate.timeIntervalSinceNow
+        guard left > 0 else {
+            scheduleOvertimeEnd()
+            return
+        }
+        timer = Timer.scheduledTimer(withTimeInterval: max(0.1, left), repeats: false) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.isRunning else { return }
                 WKInterfaceDevice.current().play(.notification)
-                self.clear()
+                self.scheduleOvertimeEnd()
             }
+        }
+    }
+
+    private func scheduleOvertimeEnd() {
+        timer?.invalidate()
+        guard let endDate else { return }
+        let left = endDate.addingTimeInterval(Self.overtimeLimit).timeIntervalSinceNow
+        timer = Timer.scheduledTimer(withTimeInterval: max(0.1, left), repeats: false) { [weak self] _ in
+            Task { @MainActor in self?.clear() }
         }
     }
 }

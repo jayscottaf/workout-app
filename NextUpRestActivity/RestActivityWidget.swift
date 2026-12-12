@@ -73,7 +73,8 @@ extension RestActivityAttributes.ContentState {
     var showsWorkoutTime: Bool { !isResting && workoutStart != nil }
 }
 
-/// "1:27" counting down while resting, "Go" once rest is over, and the workout time counting up between sets.
+/// "1:27" counting down while resting, "+0:12" counting up (in grey) once rest is over,
+/// and the workout time counting up between sets.
 /// Always one line: past an hour the workout time shrinks to fit rather than wrapping its last digit.
 private struct Countdown: View {
     let state: RestActivityAttributes.ContentState
@@ -90,8 +91,17 @@ private struct Countdown: View {
             Text(start, style: .timer)
                 .monospacedDigit()
                 .multilineTextAlignment(.trailing)
-        } else if isOver || state.endDate <= state.startDate {
+        } else if state.endDate <= state.startDate {
             Text("Go")
+        } else if isOver {
+            // Time since rest ended. iOS keeps this ticking with the app asleep.
+            HStack(spacing: 0) {
+                Text("+")
+                Text(timerInterval: state.endDate...state.endDate.addingTimeInterval(60 * 60), countsDown: false)
+                    .multilineTextAlignment(.trailing)
+            }
+            .monospacedDigit()
+            .foregroundStyle(Look.muted)
         } else {
             Text(timerInterval: state.startDate...state.endDate, countsDown: true)
                 .monospacedDigit()

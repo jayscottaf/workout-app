@@ -456,6 +456,9 @@ struct RestView: View {
         VStack(spacing: 4) {
             TimelineView(.periodic(from: .now, by: 0.5)) { timeline in
                 let left = rest.remaining(at: timeline.date)
+                // Once rest is over it counts up ("+0:12") in grey: there if you want it, never shouting.
+                let over = rest.isRunning && left <= 0
+                let shown = over ? "+" + Look.clock(rest.overtime(at: timeline.date).rounded(.down)) : Look.clock(left)
                 ZStack {
                     Circle().stroke(Look.surface2, lineWidth: 8)
                     Circle()
@@ -464,15 +467,18 @@ struct RestView: View {
                         .rotationEffect(.degrees(-90))
                         .animation(.linear(duration: 0.5), value: left)
                     VStack(spacing: -2) {
-                        Caps("Rest")
-                        Text(Look.clock(left))
+                        Caps(over ? "Rest over" : "Rest")
+                        Text(shown)
                             .font(Look.rounded(28))
                             .monospacedDigit()
+                            .foregroundStyle(over ? Look.muted : .white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                     }
                 }
                 .padding(4)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(Look.clock(left)) of rest left")
+                .accessibilityLabel(over ? "Rest is over, \(shown) since" : "\(Look.clock(left)) of rest left")
             }
             Text(next)
                 .font(.system(size: 12))

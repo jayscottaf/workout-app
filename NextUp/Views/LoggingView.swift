@@ -86,8 +86,7 @@ struct LoggingView: View {
                 }
             }
             // After logging a set, keep the next one (and its Log set button) above the rest timer.
-            .onChange(of: rest.isRunning) { _, running in
-                guard running else { return }
+            .onChange(of: rest.startCount) { _, _ in
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                     withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo("activeSet", anchor: nil) }
                 }
@@ -1165,20 +1164,31 @@ struct RestBar: View {
 }
 
 /// The seconds left. Watches the rest clock itself, so only this redraws on each tick.
+/// Once rest is over it counts up ("+0:01", "+0:02"…) in a softer grey: there if you want it, never shouting.
 private struct RestCountdown: View {
     @ObservedObject var clock: RestClock
     @EnvironmentObject private var rest: RestTimer
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            CapsLabel("Rest")
+            CapsLabel(rest.isOver ? "Rest over" : "Rest")
             Text(rest.text)
                 .scaledFont(34, weight: .heavy, design: .rounded)
                 .monospacedDigit()
+                .foregroundStyle(rest.isOver ? Theme.muted : Theme.text)
                 .lineLimit(1)
                 .fixedSize()
-                .accessibilityLabel("\(rest.text) of rest left")
+                .accessibilityLabel(spoken)
         }
+        .accessibilityIdentifier(rest.isOver ? "restOvertime" : "restCountdown")
+    }
+
+    private var spoken: String {
+        guard rest.isOver else { return "\(rest.text) of rest left" }
+        let seconds = Int(rest.overtime.rounded(.down))
+        let minutes = seconds / 60, secs = seconds % 60
+        let parts = (minutes > 0 ? ["\(minutes) minute\(minutes == 1 ? "" : "s")"] : []) + ["\(secs) second\(secs == 1 ? "" : "s")"]
+        return "Rest is over, \(parts.joined(separator: " ")) ago"
     }
 }
 
@@ -1191,7 +1201,7 @@ private struct RestProgressBar: View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
                 Capsule().fill(Theme.line)
-                Capsule().fill(Theme.volt).frame(width: proxy.size.width * rest.progress)
+                Capsule().fill(rest.isOver ? Theme.muted.opacity(0.5) : Theme.volt).frame(width: proxy.size.width * rest.progress)
             }
         }
         .frame(height: 6)

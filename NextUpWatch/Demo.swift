@@ -131,7 +131,11 @@ enum SelfTest {
         print("SELFTEST rest running: \(model.rest.isRunning), \(Int(model.rest.total)) s")
         guard await wait("phone confirmed the logged set", { model.pendingCount == 0 && model.snapshot?.active?.doneSets.count == 1 }) else { return }
         model.finish()
-        guard await wait("summary came back from the phone", { model.snapshot?.active == nil && model.snapshot?.summary?.sets == 1 }) else { return }
+        // A previous one-set workout can still be in the snapshot right after finish().
+        guard await wait("matching summary came back from the phone", {
+            model.snapshot?.active == nil && model.snapshot?.summary?.workoutID == workout.id
+                && model.snapshot?.summary?.sets == 1 && model.finished?.workoutID == workout.id
+        }) else { return }
         if let summary = model.snapshot?.summary, let done = model.finished {
             print("SELFTEST summary: \(summary.title), \(summary.sets) set, next up: \(model.snapshot?.next?.title ?? "none"), saved to Health by Watch: \(done.savedToHealth)")
         }

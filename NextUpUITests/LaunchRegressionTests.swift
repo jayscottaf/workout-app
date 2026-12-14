@@ -41,7 +41,17 @@ final class LaunchRegressionTests: XCTestCase {
 
     @MainActor
     func testFailedSetSummaryMatchesNextWorkout() {
-        let app = launch()
+        checkFailedSet(coach: false)
+    }
+
+    @MainActor
+    func testCoachMatchesFailedSetAndNextWorkout() {
+        checkFailedSet(coach: true)
+    }
+
+    @MainActor
+    private func checkFailedSet(coach: Bool) {
+        let app = launch(coach: coach)
         addChestPress(in: app)
         for _ in 0..<4 { app.buttons["One more rep"].tap() }
         logChestPress(in: app)
@@ -58,10 +68,16 @@ final class LaunchRegressionTests: XCTestCase {
         XCTAssertTrue(completed.label.contains("Failed a rep"))
 
         showSummary(in: app)
-        let nextTarget = app.staticTexts.matching(NSPredicate(
-            format: "label CONTAINS 'Next time, start Chest press machine at 80 lb × 12.'"
-        )).firstMatch
-        XCTAssertTrue(nextTarget.waitForExistence(timeout: 5))
+        if coach {
+            let tip = app.descendants(matching: .any)["coachTip"]
+            XCTAssertTrue(tip.waitForExistence(timeout: 10), app.debugDescription)
+            XCTAssertTrue(tip.label.contains("Start Chest press machine at 80 lb for 12 reps."), tip.label)
+        } else {
+            let nextTarget = app.staticTexts.matching(NSPredicate(
+                format: "label CONTAINS 'Next time, start Chest press machine at 80 lb × 12.'"
+            )).firstMatch
+            XCTAssertTrue(nextTarget.waitForExistence(timeout: 5), app.debugDescription)
+        }
         app.buttons["summaryDone"].tap()
 
         addChestPress(in: app)
@@ -70,9 +86,10 @@ final class LaunchRegressionTests: XCTestCase {
     }
 
     @MainActor
-    private func launch() -> XCUIApplication {
+    private func launch(coach: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-demoData", "-weightUnit", "lb"]
+        if coach { app.launchArguments.append("-coachPreview") }
         app.launch()
         return app
     }

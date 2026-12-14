@@ -156,6 +156,7 @@ struct SettingsView: View {
     @AppStorage("keptPairs") private var keptPairs = ""
     @AppStorage(CoachSetting.enabledKey) private var coachEnabled = false
     @AppStorage(CoachSetting.timeKey) private var coachMinute = CoachSetting.defaultTime
+    @AppStorage(AICoach.settingKey) private var coachVerdict = true
     @State private var coachBlocked = false
     @Query(sort: \Workout.startedAt, order: .reverse) private var workouts: [Workout]
 
@@ -227,11 +228,26 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    if health.connected {
+                    if health.access == .nothingOn {
+                        Label("No Health data found", systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(Theme.amber)
+                            .accessibilityIdentifier("healthNothingOn")
+                        Text("Workout saving is off. We found no cardio or body weight. If you expected data, check access in Health.")
+                            .font(.subheadline)
+                        HealthFixSteps()
+                    } else if health.connected {
                         Label("Connected", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.volt)
-                        if let weight = health.bodyWeight {
-                            LabeledContent("Body weight", value: Fmt.lb(weight))
+                        LabeledContent("Body weight", value: health.bodyWeight.map { Fmt.lb($0) } ?? "None found")
+                        LabeledContent("Cardio workouts",
+                                       value: health.cardio.isEmpty ? "None found" : "\(health.cardio.count) found")
+                        LabeledContent("Saves your lifting", value: health.savingAllowed ? "On" : "Off")
+                        NavigationLink("Change what Next Up can use") {
+                            Form { Section { HealthFixSteps() } footer: {
+                                Text("Apple doesn't tell apps which reading switches are on. If body weight or cardio says None found but you have some in Health, switch that type on for Next Up.")
+                            } }
+                            .navigationTitle("Apple Health")
                         }
+                        .accessibilityIdentifier("healthChange")
                     } else if health.isAvailable {
                         Button("Connect Apple Health") { Task { await health.connect() } }
                     } else {
@@ -290,6 +306,10 @@ extension SettingsView {
     @ViewBuilder
     var coachSection: some View {
         Section {
+            if AICoach.isAvailable {
+                Toggle("Verdict after each workout", isOn: $coachVerdict)
+                    .accessibilityIdentifier("coachVerdictSetting")
+            }
             Toggle("Coach nudges", isOn: Binding(
                 get: { coachEnabled },
                 set: { on in
@@ -326,7 +346,7 @@ extension SettingsView {
         } header: {
             Text("Coach")
         } footer: {
-            Text("A short, encouraging note when you've gone a day or so longer than usual without training: a record to beat, how last time went, your streak, or a quick pep talk. At most one a day, at the time you pick. If a few go by without a workout, they space out and then stop until you train again. Everything stays on this iPhone.")
+            Text((AICoach.isAvailable ? "The verdict is a two-line take on each workout, one tip for next time, and a heads-up when your split misses a muscle. Apple Intelligence writes it on this iPhone from the app's own numbers; nothing is sent anywhere.\n\nNudges: a" : "A") + " short, encouraging note when you've gone a day or so longer than usual without training: a record to beat, how last time went, your streak, or a quick pep talk. At most one a day, at the time you pick. If a few go by without a workout, they space out and then stop until you train again. Everything stays on this iPhone.")
         }
     }
 
@@ -385,5 +405,53 @@ struct RepRangeList: View {
             context.insert(ExercisePrefs(exerciseID: exercise.id, repLow: low, repHigh: high))
         }
         try? context.save()
+    }
+}
+
+
+/// Short steps to the Health app switches for Next Up, with a button that opens Health.
+/// iOS shows its permission sheet only once, so after that this is the only way to change them.
+struct HealthFixSteps: View {
+    @EnvironmentObject private var health: HealthService
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("1. Open the Health app")
+            Text("2. Tap your picture at the top right")
+            Text("3. Tap Apps, then Next Up")
+            Text("4. Tap Turn On All, or Change Access to pick")
+        }
+        .font(.subheadline)
+        .accessibilityElement(children: .combine)
+        Text("Next Up not in the list? Try iPhone Settings > Privacy & Security > Health > Next Up.")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+        Button("Open the Health app") { openURL(HealthService.healthAppURL) }
+            .accessibilityIdentifier("openHealth")
+        Button("Check again") { Task { await health.refresh() } }
+    }
+}
+
+/// Opened from the Today card when nothing is switched on, so the steps are one tap away.
+struct HealthFixSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var health: HealthService
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text("Workout saving is off. We found no cardio or body weight. If you expected data, check access in Health.")
+                        .font(.subheadline)
+                    HealthFixSteps()
+                }
+            }
+            .navigationTitle("Apple Health access")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            // Close by itself once something is switched on and the person comes back.
+            .onChange(of: health.access) { _, access in if access != .nothingOn { dismiss() } }
+        }
     }
 }

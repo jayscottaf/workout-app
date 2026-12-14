@@ -1,0 +1,77 @@
+name: Marketing shots
+
+# Runs only the promo/App Store screenshot test on a recent large iPhone with a clean status bar,
+# and prints the shots into the log as JPEG text (cloud sessions can read logs but not artifacts).
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - NextUpUITests/MarketingShotsTests.swift
+      - .github/workflows/marketing-shots.yml
+
+jobs:
+  shots:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pick a large iPhone simulator
+        run: |
+          xcodebuild -version
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          devices = json.load(sys.stdin)['devices']
+          runtimes = sorted((k for k in devices if 'iOS' in k), reverse=True)
+          for want in ('iPhone 16 Pro', 'iPhone 15 Pro', 'iPhone 16', 'iPhone'):
+              for k in runtimes:
+                  for d in devices[k]:
+                      if d['name'] == want or (want == 'iPhone' and d['name'].startswith('iPhone')):
+                          print(d['udid']); sys.exit()
+          ")
+          echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl list devices available | grep "$UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl ui "$UDID" appearance dark || true
+          xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
+      - name: Take the shots
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project NextUp.xcodeproj \
+            -scheme NextUp \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            -only-testing:NextUpUITests/MarketingShotsTests/testMarketingShots2 \
+            -resultBundlePath build/Shots.xcresult \
+            | tee build.log | grep -E "error:|Test Case|\*\* TEST" || true
+      - name: Print shots
+        if: always()
+        run: |
+          mkdir -p shots
+          xcrun xcresulttool export attachments --path build/Shots.xcresult --output-path shots || true
+          ls -la shots | head -60
+          python3 - <<'PY'
+          import base64, json, os, subprocess
+          manifest = "shots/manifest.json"
+          if os.path.exists(manifest):
+              for test in json.load(open(manifest)):
+                  for a in test.get("attachments", []):
+                      name = a.get("suggestedHumanReadableName", "")
+                      if not name.startswith("m"): continue
+                      src = os.path.join("shots", a["exportedFileName"])
+                      out = "/tmp/" + name + ".jpg"
+                      r = subprocess.run(["sips", "-s", "format", "jpeg", "-s", "formatOptions", "82",
+                                          "-Z", "1800", src, "--out", out], capture_output=True, text=True)
+                      if not os.path.exists(out):
+                          print("SKIP", name, a["exportedFileName"], r.stdout[-300:], r.stderr[-300:])
+                          continue
+                      data = base64.b64encode(open(out, "rb").read()).decode()
+                      parts = [data[i:i + 50000] for i in range(0, len(data), 50000)]
+                      for i, p in enumerate(parts):
+                          print(f"MSHOT {name} {i} {len(parts)} {p}")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: marketing-shots
+          path: shots

@@ -425,7 +425,7 @@ struct LoggingView: View {
     /// Your settings for this machine at this gym ("Seat 4, back pad 2"), or a bench's pad height ("Pad height 3").
     @ViewBuilder
     private func machineNotes(_ entry: ExerciseEntry) -> some View {
-        if let id = entry.equipmentID, let machine = gym?.items.first(where: { $0.id == id }),
+        if let id = entry.equipmentID, let machine = gym?.allEquipment.first(where: { $0.id == id }),
            let type = machine.type, type.hasSettings {
             Button {
                 notesDraft = machine.notes

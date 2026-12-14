@@ -8,9 +8,10 @@ final class Gym {
     var id: UUID = UUID()
     var name: String = ""
     var createdAt: Date = Date()
-    /// Optional because iCloud sync requires it; read it through `items`.
+    /// Optional because iCloud sync requires it.
     @Relationship(deleteRule: .cascade, inverse: \Equipment.gym) var equipment: [Equipment]? = []
-    var items: [Equipment] { equipment ?? [] }
+    var allEquipment: [Equipment] { equipment ?? [] }
+    var items: [Equipment] { allEquipment.filter { $0.disabledAt == nil } }
 
     init(name: String) {
         self.id = UUID()
@@ -40,6 +41,8 @@ final class Equipment {
     /// Where this weight stack's numbers begin, in pounds, when they are not multiples of the step
     /// (2.5 for a stack marked 2.5, 7.5, 12.5 …). nil means the usual 0.
     var stackStart: Double?
+    /// Disabled equipment keeps its identity and settings. Existing records start enabled.
+    var disabledAt: Date?
     var gym: Gym?
 
     init(typeID: String, name: String, increment: Double) {

@@ -297,7 +297,11 @@ struct AddEquipmentSheet: View {
                     ForEach(EquipmentCatalog.all) { type in
                         let have = gym.items.filter { $0.typeID == type.id }.count
                         Button {
-                            let item = Equipment(typeID: type.id, name: have == 0 ? type.name : "\(type.name) \(have + 1)",
+                            if have == 0 {
+                                Store.setHas(type, true, gym: gym, context: context)
+                                return
+                            }
+                            let item = Equipment(typeID: type.id, name: "\(type.name) \(have + 1)",
                                                  increment: type.step)
                             context.insert(item)
                             item.gym = gym
@@ -438,7 +442,7 @@ struct GymEquipmentSheet: View {
                     Button("Add a machine that is not listed") { newMachine = true }
                         .accessibilityIdentifier("newMachine")
                 } footer: {
-                    Text("Changes are saved for \(gym.name). Swap and Add an exercise only offer what is ticked. Rename machines or set their weight steps under Gyms.")
+                    Text("Swap and Add an exercise only offer what is ticked. Turning equipment off keeps its settings and history.")
                 }
             }
             .navigationTitle("\(gym.name) equipment")

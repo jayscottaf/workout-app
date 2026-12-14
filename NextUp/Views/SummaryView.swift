@@ -11,6 +11,8 @@ struct SummaryView: View {
 
     @Environment(\.modelContext) private var context
     @Query(sort: \Workout.startedAt, order: .reverse) private var workouts: [Workout]
+    @Query private var gyms: [Gym]
+    @Query private var exercisePrefs: [ExercisePrefs]
     @AppStorage("weeklyGoal") private var weeklyGoal = 3
     @AppStorage(CardioSetting.key) private var cardioCounts = true
     @EnvironmentObject private var health: HealthService
@@ -22,6 +24,7 @@ struct SummaryView: View {
 
     var body: some View {
         let records = workout.prSets
+        let gym = gyms.first { $0.id == workout.gymID }
         let status = Streak.status(dates: Store.finished(workouts).map(\.startedAt),
                                    cardioDates: cardioCounts ? health.cardio.map(\.date) : [], goal: weeklyGoal)
 
@@ -55,7 +58,8 @@ struct SummaryView: View {
 
                 VStack(alignment: .leading, spacing: 10) {
                     CapsLabel("What it means")
-                    Text(Store.summaryText(workout))
+                    Text(Store.summaryText(workout, workouts: workouts, gym: gym?.info,
+                                           rangeOverrides: Store.rangeOverrides(exercisePrefs)))
                         .scaledFont(15)
                         .lineSpacing(3)
                         .fixedSize(horizontal: false, vertical: true)

@@ -59,7 +59,7 @@ final class WatchLink: NSObject, ObservableObject {
 
     /// Send the Watch a fresh copy of the current state. Cheap to call often.
     func push() {
-        guard let session, session.activationState == .activated, session.isPaired, session.isWatchAppInstalled,
+        guard context?.hasChanges != true, let session, session.activationState == .activated, session.isPaired, session.isWatchAppInstalled,
               let snapshot = makeSnapshot(), let data = WatchWire.encode(snapshot) else { return }
         try? session.updateApplicationContext([WatchWire.snapshot: data])
         launchWatchIfNeeded(for: snapshot.active)
@@ -98,14 +98,19 @@ final class WatchLink: NSObject, ObservableObject {
         var snapshot = WatchSnapshot(restOverride: RestSetting.current, rest: RestTimer.shared.shared, unit: Units.current, sentAt: Date())
 
         if let active = workouts.first(where: { $0.endedAt == nil }) {
+            let equipment = gym(for: active)?.allEquipment ?? []
             snapshot.active = WatchWorkout(
                 id: active.id, title: active.title, startedAt: active.startedAt,
                 trackHealth: !active.savedToHealth,
                 currentEntryID: active.allEntries.contains { $0.id == currentEntryID } ? currentEntryID : nil,
                 entries: active.sortedEntries.map { entry in
-                    WatchEntry(id: entry.id, name: entry.name, restSeconds: RestSetting.seconds(for: entry, prefs: prefs),
+                    let machine = equipment.first { $0.id == entry.equipmentID }
+                    let setup = [machine?.type?.category == .machine ? machine?.name : nil, machine?.notes]
+                        .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                    return WatchEntry(id: entry.id, name: entry.name, restSeconds: RestSetting.seconds(for: entry, prefs: prefs),
                                increment: entry.increment, isBodyweight: entry.isBodyweight, bar: entry.plateBar,
-                               stackStart: entry.stackStart,
+                               stackStart: entry.stackStart, setup: setup.isEmpty ? nil : setup,
+                               timed: entry.isTimed, assisted: entry.exercise?.isAssisted,
                                sets: entry.sortedSets.map { set in
                                    WatchSet(id: set.id, index: set.index, weight: set.weight, reps: set.reps,
                                             lastWeight: set.lastWeight, lastReps: set.lastReps,
@@ -136,16 +141,29 @@ final class WatchLink: NSObject, ObservableObject {
     private func handle(_ payload: [String: Any]) -> [String: Any] {
         var reply: [String: Any] = [:]
         if let command = WatchWire.decode(WatchCommand.self, from: payload[WatchWire.command]), let context {
+            let replay = WatchWire.decode([WatchLog].self, from: payload[WatchWire.pending]) ?? []
+            var accepted: [UUID] = []
+            for item in replay.sorted(by: { $0.at < $1.at }) {
+                _ = Store.receiveWatchLog(setID: item.setID, workoutID: item.workoutID,
+                                          weight: item.weight, reps: item.reps, at: item.at, context: context)
+                if Store.hasSavedSet(item.setID, context: context) { accepted.append(item.setID) }
+            }
+            if !accepted.isEmpty { reply[WatchWire.accepted] = WatchWire.encode(accepted) }
             switch command {
             case .refresh:
                 break
             case .start(let quick):
                 start(quick: quick, context: context)
             case .log(let setID, let weight, let reps, let date):
-                if let text = log(setID: setID, weight: weight, reps: reps, at: date, context: context) {
+                if let text = Store.receiveWatchLog(setID: setID, weight: weight, reps: reps, at: date, context: context) {
                     reply[WatchWire.record] = text
                 }
+                if Store.hasSavedSet(setID, context: context) {
+                    reply[WatchWire.accepted] = WatchWire.encode([setID])
+                }
             case .finish(let workoutID, let date, let savedToHealth):
+                // A missing/deleted set cannot erase the other completed sets.
+                guard !context.hasChanges else { break }
                 finish(workoutID: workoutID, at: date, savedToHealth: savedToHealth, context: context)
             case .swapOptions(let entryID):
                 if let data = WatchWire.encode(swapOptions(entryID: entryID)) { reply[WatchWire.swaps] = data }
@@ -153,11 +171,15 @@ final class WatchLink: NSObject, ObservableObject {
                 swap(entryID: entryID, exerciseID: exerciseID, context: context)
             case .tracking(let workoutID):
                 markOwned(workoutID)
+            case .healthFailed(let workoutID):
+                if let workout = fetchWorkouts().first(where: { $0.id == workoutID }), !workout.savedToHealth {
+                    saveOnPhone(workout, context: context)
+                }
             case .healthSaved(let workoutID):
                 markOwned(workoutID)
                 if let workout = fetchWorkouts().first(where: { $0.id == workoutID }) {
                     workout.savedToHealth = true
-                    try? context.save()
+                    context.saveOrReport()
                 }
             case .later(let entryID):
                 if let (workout, entry) = activeEntry(where: { $0.id == entryID }) {
@@ -179,7 +201,7 @@ final class WatchLink: NSObject, ObservableObject {
                 RestTimer.shared.follow(rest, title: workout?.title ?? "", next: workout?.nextUpText(after: current) ?? "")
             }
         }
-        if let snapshot = makeSnapshot(), let data = WatchWire.encode(snapshot) {
+        if context?.hasChanges != true, let snapshot = makeSnapshot(), let data = WatchWire.encode(snapshot) {
             reply[WatchWire.snapshot] = data
         }
         return reply
@@ -207,14 +229,15 @@ final class WatchLink: NSObject, ObservableObject {
         return nil
     }
 
-    /// Returns the personal-record text if the set was one.
-    private func log(setID: UUID, weight: Double, reps: Int, at date: Date, context: ModelContext) -> String? {
-        guard let (_, entry) = activeEntry(where: { $0.allSets.contains { $0.id == setID } }),
-              let set = entry.allSets.first(where: { $0.id == setID }), set.completedAt == nil else { return nil }
-        set.weight = max(0, weight)
-        set.reps = max(1, reps)
-        let kind = Store.complete(set, in: entry, history: Store.history(fetchWorkouts()), context: context, at: date)
-        return kind?.text(weight: set.weight, reps: set.reps)
+    private func saveOnPhone(_ workout: Workout, context: ModelContext) {
+        owned.removeAll { $0 == workout.id.uuidString }
+        guard !workout.savedToHealth, let health, let end = workout.endedAt else { return }
+        Task { @MainActor in
+            if await health.saveLifting(id: workout.id, start: workout.startedAt, end: end) {
+                workout.savedToHealth = true
+                context.saveOrReport()
+            }
+        }
     }
 
     private func finish(workoutID: UUID, at date: Date, savedToHealth: Bool, context: ModelContext) {
@@ -223,7 +246,9 @@ final class WatchLink: NSObject, ObservableObject {
         guard workout.endedAt == nil else {
             if savedToHealth {
                 workout.savedToHealth = true
-                try? context.save()
+                context.saveOrReport()
+            } else if !workout.savedToHealth {
+                saveOnPhone(workout, context: context)
             }
             return
         }
@@ -239,19 +264,12 @@ final class WatchLink: NSObject, ObservableObject {
             }
             return
         }
-        Store.finish(workout, context: context, at: max(date, workout.startedAt.addingTimeInterval(1)))
+        guard Store.finish(workout, context: context, at: max(date, workout.startedAt.addingTimeInterval(1))) else { return }
         if savedToHealth {
             workout.savedToHealth = true
-            try? context.save()
-        } else if !watchSavesToHealth(workoutID), !workout.savedToHealth, let health, let end = workout.endedAt {
-            // The Watch could not record it (Health is off there), so the phone saves it as before.
-            let start = workout.startedAt
-            Task { @MainActor in
-                if await health.saveLifting(start: start, end: end) {
-                    workout.savedToHealth = true
-                    try? context.save()
-                }
-            }
+            context.saveOrReport()
+        } else {
+            saveOnPhone(workout, context: context)
         }
     }
 

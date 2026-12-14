@@ -74,13 +74,19 @@ final class WorkoutTracker: NSObject, ObservableObject {
         self.session = nil
         self.builder = nil
         isRunning = false
+        let identifier = workoutID
         workoutID = nil
         session.end()
         do {
+            if save, let identifier {
+                try await builder.addMetadata([
+                    HKMetadataKeySyncIdentifier: "NextUp." + identifier.uuidString,
+                    HKMetadataKeySyncVersion: NSNumber(value: Int64(date.timeIntervalSince1970 * 1000) + 1)
+                ])
+            }
             try await builder.endCollection(at: max(date, builder.startDate ?? date))
             if save {
-                _ = try await builder.finishWorkout()
-                return true
+                return try await builder.finishWorkout() != nil
             }
             builder.discardWorkout()
             return false

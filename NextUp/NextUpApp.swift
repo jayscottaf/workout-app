@@ -37,7 +37,14 @@ struct NextUpApp: App {
                 fatalError("Could not open even a temporary workout database: \(error)")
             }
         }
-        Store.seedIfNeeded(ModelContext(container), demo: demo)
+        if Self.databaseProblem == nil {
+            let skipSamples = demo && ProcessInfo.processInfo.arguments.contains("-setupPreview")
+            Store.seedIfNeeded(container.mainContext, demo: demo && !skipSamples)
+        }
+        if !demo && UserDefaults.standard.string(forKey: "lifterSex") != nil {
+            UserDefaults.standard.set(StartingLoad.current.rawValue, forKey: StartingLoad.key)
+            UserDefaults.standard.removeObject(forKey: "lifterSex")
+        }
         // The Lock Screen card stays while a workout is in progress (even if the app was closed), else it is cleared.
         let open = try? ModelContext(container).fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.endedAt == nil })).first
         RestTimer.shared.resume(workoutTitle: open?.title, started: open?.startedAt)
@@ -58,16 +65,33 @@ struct NextUpApp: App {
         RestTimer.shared.onChange = { WatchLink.shared.push() }
     }
 
+    @ViewBuilder private var appScreen: some View {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-demoData") &&
+           ProcessInfo.processInfo.arguments.contains("-recoveryTests") {
+            RecoveryChecks()
+        } else {
+            RootView()
+        }
+        #else
+        RootView()
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environmentObject(health)
-                .environmentObject(rest)
-                .preferredColorScheme(.dark)
-                .tint(Theme.volt)
-                // Text follows the iPhone's text size up to the largest standard size. The accessibility
-                // sizes beyond it broke words in half and pushed the set you are doing off the screen.
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            if Self.databaseProblem != nil {
+                ContentUnavailableView("Workout history unavailable", systemImage: "externaldrive.badge.exclamationmark",
+                    description: Text("Logging is paused to protect your saved workouts. Check free space and reopen Next Up. If this continues, contact support before deleting the app."))
+                    .preferredColorScheme(.dark)
+            } else {
+                appScreen
+                    .modifier(SaveWarning())
+                    .environmentObject(health)
+                    .environmentObject(rest)
+                    .preferredColorScheme(.dark)
+                    .tint(Theme.volt)
+            }
         }
         .modelContainer(container)
     }
@@ -80,13 +104,16 @@ struct RootView: View {
     @State private var session: Workout?
     @State private var didResume = false
     @State private var tab = 0
-    @State private var showDatabaseProblem = NextUpApp.databaseProblem != nil
-    /// First launch with nothing logged: a short setup (units, routine, goal, gym name).
     @AppStorage(WelcomeView.seenKey) private var sawWelcome = false
+    @State private var previewWelcome = ProcessInfo.processInfo.arguments.contains("-setupPreview")
     private var showWelcome: Binding<Bool> {
-        Binding(get: { !sawWelcome && workouts.isEmpty && !ProcessInfo.processInfo.arguments.contains("-demoData")
-                       && NextUpApp.databaseProblem == nil },
-                set: { if !$0 { sawWelcome = true } })
+        Binding(get: {
+            let demo = ProcessInfo.processInfo.arguments.contains("-demoData")
+            return workouts.isEmpty && (demo ? previewWelcome : !sawWelcome)
+        }, set: { shown in
+            guard !shown else { return }
+            if previewWelcome { previewWelcome = false } else { sawWelcome = true }
+        })
     }
 
     var body: some View {
@@ -104,7 +131,7 @@ struct RootView: View {
         // A tapped coach nudge is shown in full on Today.
         .onReceive(CoachNotifications.shared.$opened) { card in if card != nil { tab = 0 } }
         .fullScreenCover(item: $session) { workout in
-            WorkoutFlowView(workout: workout) { session = nil }
+            WorkoutFlowView(workout: workout) { session = nil }.modifier(SaveWarning())
         }
         .onAppear {
             // Pick an unfinished workout back up if the app was closed mid-session.
@@ -116,12 +143,7 @@ struct RootView: View {
             // A finished workout reopened from the calendar: bring up its workout screen.
             if session == nil, let id { session = workouts.first { $0.id == id } }
         }
-        .sheet(isPresented: showWelcome) { WelcomeView() }
-        .alert("Your saved workouts could not be opened", isPresented: $showDatabaseProblem) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Nothing was deleted. The app is running on a temporary blank copy, so anything you log now will not be kept. Close the app fully and open it again. If this keeps happening, update the app, and contact support before deleting it.")
-        }
+        .sheet(isPresented: showWelcome) { WelcomeView { showWelcome.wrappedValue = false } }
         .onReceive(WatchLink.shared.$closeWorkoutID) { id in
             // The Watch discarded the workout on screen: close it before it is deleted.
             if let id, session?.id == id { session = nil }

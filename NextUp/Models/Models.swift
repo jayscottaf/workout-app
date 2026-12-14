@@ -54,7 +54,17 @@ final class Equipment {
     }
 
     var type: EquipmentType? { EquipmentCatalog.type(typeID) }
-    var info: EquipmentInfo { EquipmentInfo(id: id, typeID: typeID, name: name, increment: increment, start: stackStart ?? 0) }
+    // Local choices never change the identifier used by SwiftData and CloudKit.
+    var preferenceKey: String { "station.\(gym?.id.uuidString ?? "").\(typeID)" }
+    var preferred: Bool { UserDefaults.standard.string(forKey: preferenceKey) == id.uuidString }
+    var confirmed: Bool {
+        get { !UserDefaults.standard.bool(forKey: "assumed." + id.uuidString) }
+        set { UserDefaults.standard.set(!newValue, forKey: "assumed." + id.uuidString) }
+    }
+    var info: EquipmentInfo {
+        EquipmentInfo(id: id, typeID: typeID, name: name, increment: increment, start: stackStart ?? 0,
+                      preferred: preferred, confirmed: confirmed)
+    }
     /// The bar on this Smith machine, in pounds: the one you set, else the usual 25 lb.
     var smithBar: Double { barWeight ?? Plates.smithBarWeight }
     /// Where this stack starts within one step (2.5 on a 2.5, 7.5, 12.5 … stack), 0 for the usual one.
@@ -74,6 +84,12 @@ final class Workout {
     var gymID: UUID?
     var gymName: String = ""
     var savedToHealth: Bool = false
+    /// Only ask to skip unfinished sets once during a session, including after Keep going.
+    @Transient var confirmedSkips: Set<UUID> = []
+
+    var unconfirmedSets: [SetEntry] {
+        allEntries.flatMap(\.allSets).filter { $0.completedAt == nil && !confirmedSkips.contains($0.id) }
+    }
     /// Optional because iCloud sync requires it; read it through `allEntries`.
     @Relationship(deleteRule: .cascade, inverse: \ExerciseEntry.workout) var entries: [ExerciseEntry]? = []
     var allEntries: [ExerciseEntry] { entries ?? [] }
@@ -94,7 +110,11 @@ final class Workout {
         if let title = day?.title, !title.isEmpty { return title }
         return "Workout"
     }
-    var sortedEntries: [ExerciseEntry] { allEntries.sorted { $0.order < $1.order } }
+    var sortedEntries: [ExerciseEntry] {
+        // Keep unfinished set IDs for late Watch messages. Only show completed work in history.
+        let visible = endedAt == nil ? allEntries : allEntries.filter { !$0.completedSets.isEmpty }
+        return visible.sorted { $0.order < $1.order }
+    }
 
     /// The other exercise in `entry`'s superset, if it is in one.
     func partner(of entry: ExerciseEntry) -> ExerciseEntry? {
@@ -103,7 +123,7 @@ final class Workout {
     }
     var completedSets: [SetEntry] { allEntries.flatMap(\.completedSets) }
     var durationMinutes: Int { Int(((endedAt ?? Date()).timeIntervalSince(startedAt) / 60).rounded()) }
-    var totalVolume: Double { completedSets.reduce(0) { $0 + $1.weight * Double($1.reps) } }
+    var totalVolume: Double { record.totalVolume }
     var prSets: [SetEntry] { completedSets.filter { $0.prKindRaw != nil } }
 
     /// "Next: Bench press · 135 lb × 8", for the Lock Screen card: the next set of `entry`, else of the first unfinished exercise.
@@ -118,7 +138,7 @@ final class Workout {
     /// Snapshot for the rules engine (completed sets only).
     var record: WorkoutRecord {
         WorkoutRecord(id: id, date: startedAt, day: day, gymID: gymID, durationMinutes: durationMinutes,
-                      entries: sortedEntries.map(\.record))
+                      entries: sortedEntries.map(\.record), isQuick: isQuick)
     }
 }
 
@@ -228,6 +248,9 @@ final class SetEntry {
     /// Did this set beat the same set last time?
     var beatLastTime: Bool {
         guard let lastWeight, let lastReps else { return false }
+        if entry?.exercise?.isAssisted == true {
+            return weight <= lastWeight && reps >= lastReps && (weight < lastWeight || reps > lastReps)
+        }
         return weight > lastWeight || (weight == lastWeight && reps > lastReps)
     }
 }

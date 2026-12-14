@@ -42,8 +42,16 @@ struct WorkoutRecord {
     var durationMinutes: Int = 0
     var entries: [EntryRecord]
 
+    var isQuick = false
+
     var totalSets: Int { entries.reduce(0) { $0 + $1.sets.count } }
-    var totalVolume: Double { entries.reduce(0) { $0 + $1.sets.reduce(0) { $0 + $1.weight * Double($1.reps) } } }
+    var totalVolume: Double {
+        entries.reduce(0) { sum, entry in
+            let exercise = ExerciseCatalog.exercise(entry.exerciseID)
+            guard exercise?.isAssisted != true, exercise?.isTimed != true else { return sum }
+            return sum + entry.sets.reduce(0) { $0 + $1.weight * Double($1.reps) }
+        }
+    }
     var prCount: Int { entries.reduce(0) { $0 + $1.sets.filter(\.isPR).count } }
     var includesAbs: Bool {
         entries.contains { !$0.sets.isEmpty && ExerciseCatalog.exercise($0.exerciseID)?.muscle == .abs }
@@ -67,6 +75,8 @@ struct EquipmentInfo: Hashable {
     /// Where the weight stack's numbers begin (2.5 on a 2.5, 7.5, 12.5 … stack), 0 for most.
     var start: Double = 0
 
+    var preferred = false
+    var confirmed = true
     var type: EquipmentType? { EquipmentCatalog.type(typeID) }
 }
 
@@ -108,6 +118,16 @@ struct History {
         return result
     }
 
+    /// Short days update performance without becoming a new template.
+    func fullCount(for key: String, gymID: UUID?, routine: Bool) -> Int {
+        for workout in workouts where !workout.isQuick && workout.gymID == gymID {
+            if let last = workout.entries.first(where: { $0.historyKey == key && !$0.sets.isEmpty }) {
+                return routine ? max(3, last.sets.count) : last.sets.count
+            }
+        }
+        return 3
+    }
+
     func hasHistory(_ key: String) -> Bool {
         workouts.contains { $0.entries.contains { $0.historyKey == key && !$0.sets.isEmpty } }
     }
@@ -141,7 +161,7 @@ struct History {
     /// Exercises you added and did the last time you did this day at this gym, in order.
     /// Not doing one (or removing it) that time means it stops coming back.
     func lastExtras(dayID: String, gymID: UUID?) -> [String] {
-        guard let last = workouts.first(where: { $0.day?.id == dayID && $0.gymID == gymID && $0.totalSets > 0 }) else { return [] }
+        guard let last = workouts.first(where: { !$0.isQuick && $0.day?.id == dayID && $0.gymID == gymID && $0.totalSets > 0 }) else { return [] }
         return last.entries.filter { $0.isExtra && !$0.sets.isEmpty }.map(\.exerciseID)
     }
 

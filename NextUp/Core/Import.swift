@@ -18,6 +18,7 @@ struct ImportedSet: Equatable {
     /// Pounds, like everything saved in Next Up. 0 is body weight.
     var weight: Double
     var reps: Int
+    var timed = false
 }
 
 /// What an imported exercise name becomes in Next Up.
@@ -42,6 +43,18 @@ enum Import {
     /// The workouts in the file, oldest first. `unit` is used when the file does not say
     /// (Strong writes weights in the unit chosen in Strong, without saying which).
     static func read(_ text: String, unit: WeightUnit = Units.current, timeZone: TimeZone = .current) throws -> (Source, [ImportedWorkout]) {
+        let preview = try inspect(text, unit: unit, timeZone: timeZone)
+        return (preview.source, preview.workouts)
+    }
+
+    struct Preview {
+        var source: Source
+        var workouts: [ImportedWorkout]
+        var skipped: [Int]
+        var needsUnit: Bool
+    }
+
+    static func inspect(_ text: String, unit: WeightUnit, timeZone: TimeZone = .current) throws -> Preview {
         let rows = parse(text)
         guard let header = rows.first?.map({ $0.trimmingCharacters(in: .whitespaces).lowercased() }) else { throw Problem.unknownFormat }
         let col = { (name: String) in header.firstIndex(of: name) }
@@ -69,7 +82,12 @@ enum Import {
 
         var order: [String] = []
         var byKey: [String: ImportedWorkout] = [:]
-        for row in rows.dropFirst() {
+        let secondsCol = col("seconds") ?? col("duration_seconds") ?? col("duration (sec)")
+        var skipped: [Int] = []
+        var needsUnit = false
+        for (i, row) in rows.enumerated().dropFirst() {
+            var included = false
+            defer { if !included { skipped.append(i+1) } }
             func value(_ i: Int?) -> String {
                 guard let i, i < row.count else { return "" }
                 return row[i].trimmingCharacters(in: .whitespaces)
@@ -80,10 +98,22 @@ enum Import {
             if value(setTypeCol).lowercased() == "warmup" { continue }
 
             let exercise = value(exerciseCol)
-            let reps = Int(Double(value(repsCol)) ?? 0)
-            guard !exercise.isEmpty, reps > 0, let start = date(value(startCol), timeZone: timeZone) else { continue }
-            let rowUnit = WeightUnit(rawValue: value(unitCol).lowercased().replacingOccurrences(of: "lbs", with: "lb")) ?? weightUnit
-            let raw = Double(value(weightCol).replacingOccurrences(of: ",", with: ".")) ?? 0
+            let duration = Double(value(secondsCol)) ?? 0
+            guard duration.isFinite, duration >= 0 else { continue }
+            let timed = duration > 0
+            let count = timed ? duration.rounded() : Double(value(repsCol)) ?? 0
+            guard !exercise.isEmpty, count.isFinite, (1...86400).contains(count),
+                  let reps = Int(exactly: count), let start = date(value(startCol), timeZone: timeZone) else { continue }
+            let rowLabel = value(unitCol).lowercased().replacingOccurrences(of: "lbs", with: "lb")
+            guard rowLabel.isEmpty || WeightUnit(rawValue: rowLabel) != nil else { continue }
+            let rowUnit = WeightUnit(rawValue: rowLabel) ?? weightUnit
+            let valueText = value(weightCol).replacingOccurrences(of: ",", with: ".")
+            guard let raw = Double(valueText.isEmpty ? "0" : valueText), raw.isFinite, (0...100000).contains(raw) else { continue }
+            if case .builtIn(let id) = match(exercise) {
+                guard ExerciseCatalog.exercise(id)?.isTimed == timed else { continue }
+            } else if timed { continue }
+            if source == .strong && rowLabel.isEmpty && raw > 0 { needsUnit = true }
+            included = true
             let pounds = max(0, rowUnit == .kg ? (raw * Units.lbPerKg * 10).rounded() / 10 : raw)
 
             let key = workoutKey.map(value).joined(separator: "|")
@@ -95,7 +125,7 @@ enum Import {
                 byKey[key] = ImportedWorkout(title: title.isEmpty ? "Workout" : title, start: start, end: end, exercises: [])
                 order.append(key)
             }
-            let set = ImportedSet(weight: pounds, reps: reps)
+            let set = ImportedSet(weight: pounds, reps: reps, timed: timed)
             if let i = byKey[key]!.exercises.firstIndex(where: { $0.name == exercise }) {
                 byKey[key]!.exercises[i].sets.append(set)
             } else {
@@ -104,7 +134,7 @@ enum Import {
         }
         let workouts = order.compactMap { byKey[$0] }.sorted { $0.start < $1.start }
         guard !workouts.isEmpty else { throw Problem.empty }
-        return (source, workouts)
+        return Preview(source: source, workouts: workouts, skipped: skipped, needsUnit: needsUnit)
     }
 
     // MARK: matching names
@@ -225,14 +255,14 @@ enum Import {
 
     /// Strong writes "1h 5m", "45m" or "3900" (seconds).
     static func durationMinutes(_ text: String) -> Double? {
-        if let seconds = Double(text) { return seconds > 0 ? seconds / 60 : nil }
+        if let seconds = Double(text) { return (0.01...86400).contains(seconds) ? seconds / 60 : nil }
         var minutes = 0.0, number = ""
         for c in text {
             if c.isNumber { number.append(c); continue }
             if c == "h" { minutes += (Double(number) ?? 0) * 60 } else if c == "m" { minutes += Double(number) ?? 0 }
             if c != " " { number = "" }
         }
-        return minutes > 0 ? minutes : nil
+        return (0.001...1440).contains(minutes) ? minutes : nil
     }
 
     /// Splits CSV text into rows of fields. Handles quoted fields, doubled quotes, and `;` files.

@@ -71,6 +71,20 @@ struct GymsView: View {
                     if !machines.isEmpty {
                         section("Machines · tracked separately here", machines, counts: counts)
                     }
+                    let hidden = gym.allEquipment.filter { $0.disabledAt != nil }
+                    if !hidden.isEmpty {
+                        DisclosureGroup("Removed equipment (\(hidden.count))") {
+                            ForEach(hidden) { item in
+                                Button("Restore \(item.name)") {
+                                    item.disabledAt = nil
+                                    item.confirmed = true
+                                    context.saveOrReport()
+                                }
+                                .frame(minHeight: 44)
+                            }
+                        }
+                        .padding(.horizontal)
+                    }
                     Button("Add equipment") { showAddEquipment = true }
                         .scaledFont(15, weight: .bold)
                         .foregroundStyle(Theme.volt)
@@ -94,7 +108,7 @@ struct GymsView: View {
         .sheet(isPresented: $showAddGym) {
             AddGymSheet { name, typeIDs in
                 let gym = Store.makeGym(name: name, typeIDs: typeIDs, context: context)
-                try? context.save()
+                context.saveOrReport()
                 selectedID = gym.id
             }
         }
@@ -112,7 +126,7 @@ struct GymsView: View {
             Button("Save") {
                 let name = nameDraft.trimmingCharacters(in: .whitespaces)
                 if !name.isEmpty { gym?.name = name }
-                try? context.save()
+                context.saveOrReport()
             }
             Button("Cancel", role: .cancel) {}
         }
@@ -123,7 +137,7 @@ struct GymsView: View {
                     if gym.id.uuidString == currentGymID { currentGymID = "" }
                     selectedID = nil
                     context.delete(gym)
-                    try? context.save()
+                    context.saveOrReport()
                 }
             }
             Button("Keep it", role: .cancel) {}
@@ -180,6 +194,11 @@ struct GymsView: View {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.name).scaledFont(16, weight: .semibold)
+                                if !item.confirmed && (counts[item.id] ?? 0) == 0 {
+                                    Text("Assumed available").scaledFont(12).foregroundStyle(Theme.amber)
+                                } else if item.preferred {
+                                    Text("Preferred").scaledFont(12).foregroundStyle(Theme.volt)
+                                }
                                 Text("\(item.type?.loading ?? "Equipment") · \(Fmt.lb(item.increment)) steps\(item.stackOffset > 0 ? " from \(Fmt.weight(item.stackOffset))" : "")")
                                     .scaledFont(13)
                                     .foregroundStyle(Theme.muted)
@@ -210,7 +229,7 @@ struct GymsView: View {
     private func sessionCounts() -> [UUID: Int] {
         var counts: [UUID: Int] = [:]
         for workout in workouts where workout.endedAt != nil {
-            for id in Set(workout.allEntries.compactMap(\.equipmentID)) {
+            for id in Set(workout.sortedEntries.compactMap(\.equipmentID)) {
                 counts[id, default: 0] += 1
             }
         }
@@ -223,7 +242,7 @@ struct AddGymSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     /// A new gym starts with everything ticked. Untick what it doesn't have, now or later.
-    @State private var chosen = Set(EquipmentCatalog.all.map(\.id))
+    @State private var chosen = Set(EquipmentCatalog.commonIDs)
     @State private var showList = false
     @State private var newMachine = false
 
@@ -305,7 +324,7 @@ struct AddEquipmentSheet: View {
                                                  increment: type.step)
                             context.insert(item)
                             item.gym = gym
-                            try? context.save()
+                            context.saveOrReport()
                         } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
@@ -397,8 +416,8 @@ struct EquipmentEditSheet: View {
                         let removed = equipment
                         dismiss()
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                            store.delete(removed)
-                            try? store.save()
+                            removed.disabledAt = Date()
+                            store.saveOrReport()
                         }
                     }
                 }
@@ -408,7 +427,8 @@ struct EquipmentEditSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
-                        try? context.save()
+                        equipment.confirmed = true
+                        context.saveOrReport()
                         dismiss()
                     }
                 }

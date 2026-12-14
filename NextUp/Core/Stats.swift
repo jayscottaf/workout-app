@@ -3,10 +3,12 @@ import Foundation
 // Records, estimated strength, weekly goal streak, weekly volume and the monthly recap.
 
 enum PRKind: String, Codable {
-    case weight, reps, strength
+    case weight, reps, strength, assistance, hold
 
     func text(weight: Double, reps: Int) -> String {
         switch self {
+        case .assistance: return "Least assistance for \(reps) reps"
+        case .hold: return "Longest hold"
         case .weight: return "Heaviest weight yet"
         case .reps: return weight > 0 ? "Most reps at \(Fmt.lb(weight))" : "Most reps yet"
         case .strength: return "Best estimated strength"
@@ -24,8 +26,18 @@ enum Stats {
 
     /// Is this set a personal record compared with everything logged before it on the same equipment?
     /// The very first session never counts (there is nothing to beat yet).
-    static func detectPR(weight: Double, reps: Int, prior: [SetRecord]) -> PRKind? {
+    static func detectPR(weight: Double, reps: Int, prior: [SetRecord], assisted: Bool = false, timed: Bool = false) -> PRKind? {
         guard !prior.isEmpty, reps > 0 else { return nil }
+        if timed {
+            return reps > (prior.map(\.reps).max() ?? 0) ? .hold : nil
+        }
+        if assisted {
+            let comparable = prior.filter { $0.reps >= reps }.map(\.weight)
+            if let least = comparable.min(), weight < least { return .assistance }
+            let harder = prior.filter { $0.weight <= weight }
+            if let best = harder.map(\.reps).max(), reps > best { return .reps }
+            return nil
+        }
         let maxWeight = prior.map(\.weight).max() ?? 0
         if weight > 0, weight > maxWeight { return .weight }
         let bestRepsAtThisWeightOrMore = prior.filter { $0.weight >= weight }.map(\.reps).max() ?? 0
@@ -39,6 +51,8 @@ enum Stats {
     struct RecordInput {
         var historyKey: String
         var sets: [SetRecord]
+        var assisted = false
+        var timed = false
     }
 
     /// Work out again which sets were personal records, after a past workout was edited.
@@ -54,7 +68,7 @@ enum Stats {
                 var earlier: [SetRecord] = []
                 var entryKinds: [PRKind?] = []
                 for set in entry.sets {
-                    entryKinds.append(before.isEmpty ? nil : detectPR(weight: set.weight, reps: set.reps, prior: before + earlier))
+                    entryKinds.append(before.isEmpty ? nil : detectPR(weight: set.weight, reps: set.reps, prior: before + earlier, assisted: entry.assisted, timed: entry.timed))
                     earlier.append(set)
                 }
                 kinds.append(entryKinds)
@@ -63,6 +77,18 @@ enum Stats {
             result.append(kinds)
         }
         return result
+    }
+
+    static func bestSet(_ sets: [SetRecord], assisted: Bool) -> SetRecord? {
+        sets.max { (assisted ? -$0.weight : $0.weight, $0.reps) < (assisted ? -$1.weight : $1.weight, $1.reps) }
+    }
+
+    /// Compare the least assistance used for the same number of reps across visits.
+    static func assistanceSeries(_ sessions: [Session], reps: Int) -> [(date: Date, value: Double)] {
+        sessions.reversed().compactMap { session in
+            guard let least = session.sets.filter({ $0.reps == reps }).map(\.weight).min() else { return nil }
+            return (session.date, least)
+        }
     }
 
     /// Best estimated strength per session, oldest first (for the chart).
@@ -206,6 +232,8 @@ enum Recap {
                 if let group = ExerciseCatalog.exercise(entry.exerciseID)?.muscle.group {
                     groupSets[group, default: 0] += entry.sets.count
                 }
+                let def = ExerciseCatalog.exercise(entry.exerciseID)
+                if def?.isAssisted == true || def?.isTimed == true { continue }
                 let best = entry.sets.map { Stats.e1RM(weight: $0.weight, reps: $0.reps) }.max() ?? 0
                 guard best > 0 else { continue }
                 if let existing = firstAndLast[entry.historyKey] {

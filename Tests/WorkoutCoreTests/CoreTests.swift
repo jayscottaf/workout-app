@@ -657,7 +657,8 @@ final class ImportTests: XCTestCase {
         let (source, workouts) = try Import.read(csv, unit: .lb, timeZone: utc)
         XCTAssertEqual(source, .hevy)
         XCTAssertEqual(workouts.count, 1)
-        XCTAssertEqual(workouts[0].exercises.count, 1)
+        XCTAssertEqual(workouts[0].exercises.count, 2)
+        XCTAssertEqual(workouts[0].exercises[1].sets, [ImportedSet(weight: 0, reps: 60, timed: true)])
         XCTAssertEqual(workouts[0].exercises[0].sets, [ImportedSet(weight: 110.2, reps: 10)])
         XCTAssertEqual(workouts[0].end.timeIntervalSince(workouts[0].start), 70 * 60)
     }

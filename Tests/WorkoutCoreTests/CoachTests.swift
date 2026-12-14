@@ -86,7 +86,7 @@ final class CoachTests: XCTestCase {
 
         let message = Coach.message(step: 0, rotation: 0, context: c)
         XCTAssertEqual(message.title, "Back & biceps is up next")
-        XCTAssertEqual(message.body, "Last Back & biceps workout you set a record on Lat pulldown: 140 lb × 10. Think you've got 145 lb in you?")
+        XCTAssertEqual(message.body, "Last Back & biceps workout you set a record on Lat pulldown: 140 lb × 10. Your next target is ready.")
     }
 
     func testMessagesTakeTurnsBetweenPersonalAndEncouragement() {
@@ -98,7 +98,7 @@ final class CoachTests: XCTestCase {
         XCTAssertFalse(personal.contains(Coach.message(step: 1, rotation: 0, context: c)), "the middle nudge is a short line")
         XCTAssertNotEqual(Coach.message(step: 0, rotation: 0, context: c), Coach.message(step: 0, rotation: 1, context: c),
                           "the next break starts somewhere else")
-        XCTAssertEqual(personal[0].body, "Last time: Lat pulldown, 140 lb × 10. Same weight, one more rep?")
+        XCTAssertEqual(personal[0].body, "Last time: Lat pulldown, 140 lb × 10. See today’s plan when you’re ready.")
         XCTAssertEqual(personal[1].body, "The 20-minute Back & biceps still counts. 4 exercises, in and out.")
         XCTAssertTrue(personal[1].quick, "opening it offers the 20-minute version")
         XCTAssertFalse(personal[0].quick)

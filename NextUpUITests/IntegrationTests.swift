@@ -29,6 +29,11 @@ final class IntegrationTests: XCTestCase {
         let share = app.buttons["sendToChatGPT"]
         for _ in 0..<5 where !share.isHittable { app.swipeUp() }
         XCTAssertTrue(share.isHittable)
+        share.tap()
+        XCTAssertTrue(app.navigationBars["Preview summary"].waitForExistence(timeout: 5))
+        let include = app.switches["Include previous sets and next plan"]
+        XCTAssertEqual(include.value as? String, "0")
+        app.buttons["Cancel"].tap()
     }
 
     @MainActor
@@ -47,5 +52,50 @@ final class IntegrationTests: XCTestCase {
         }
         XCTAssertTrue(help.isHittable)
         XCTAssertTrue(app.buttons["Check again"].exists)
+    }
+
+    @MainActor
+    func testRecoveryAndRestoreInIsolatedStores() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demoData", "-recoveryTests"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Recovery checks passed"].waitForExistence(timeout: 30), app.debugDescription)
+    }
+
+    @MainActor
+    func testSetupAndSaveRetry() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demoData", "-setupPreview", "-failFirstLog"]
+        app.launch()
+        XCTAssertTrue(app.buttons["welcomeDone"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.segmentedControls["welcomeUnit"].exists)
+        XCTAssertTrue(app.segmentedControls["startingLoad"].exists)
+        app.buttons["welcomeDone"].tap()
+        XCTAssertTrue(app.buttons["welcomeDone"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["startWorkout"].waitForExistence(timeout: 10))
+        app.buttons["startWorkout"].tap()
+        XCTAssertTrue(app.buttons["logSet"].waitForExistence(timeout: 10))
+        app.buttons["logSet"].tap()
+        let retry = app.buttons["Retry save"].firstMatch
+        XCTAssertTrue(retry.waitForExistence(timeout: 5))
+        retry.tap()
+        XCTAssertTrue(retry.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["logSet"].exists)
+    }
+
+    @MainActor
+    func testSwapDefaultsToTodayAndAllowsGymChoice() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demoData"]
+        app.launch()
+        XCTAssertTrue(app.buttons["startWorkout"].waitForExistence(timeout: 30))
+        app.buttons["startWorkout"].tap()
+        XCTAssertTrue(app.buttons["swapExercise"].waitForExistence(timeout: 10))
+        app.buttons["swapExercise"].tap()
+        let control = app.segmentedControls["swapDuration"]
+        XCTAssertTrue(control.waitForExistence(timeout: 5))
+        XCTAssertTrue(control.buttons["Just today"].isSelected)
+        control.buttons["Always here"].tap()
+        XCTAssertTrue(control.buttons["Always here"].isSelected)
     }
 }

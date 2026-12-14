@@ -18,6 +18,8 @@ struct SummaryView: View {
     @State private var confirmDelete = false
     @State private var appeared = false
     @State private var editing = false
+    @State private var previewShare = false
+    @State private var includePrevious = false
     /// The muscle row that is open to show its parts.
     @State private var openMuscle: Muscle?
     @Query(sort: \Gym.createdAt) private var gyms: [Gym]
@@ -141,6 +143,21 @@ struct SummaryView: View {
                     Label("Saved to Apple Health", systemImage: "checkmark")
                         .scaledFont(13)
                         .foregroundStyle(Theme.muted)
+                } else if isFresh, health.connected, let end = workout.endedAt {
+                    if WatchLink.shared.watchSavesToHealth(workout.id) {
+                        Text("Waiting for Apple Watch to confirm Health save").scaledFont(13)
+                    } else if !health.savingAllowed {
+                        Text("Workout saved in Next Up. Health saving is off.").scaledFont(13)
+                    } else if health.lastError != nil {
+                        Button("Saved in Next Up · Retry Apple Health") {
+                            Task {
+                                if await health.saveLifting(id: workout.id, start: workout.startedAt, end: end) {
+                                    workout.savedToHealth = true
+                                    context.saveOrReport()
+                                }
+                            }
+                        }.scaledFont(14)
+                    }
                 }
                 Button("Done", action: onDone)
                     .buttonStyle(PrimaryButtonStyle(fill: Theme.text, foreground: Theme.onVolt))
@@ -167,7 +184,7 @@ struct SummaryView: View {
                 let removed = workout
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
                     store.delete(removed)
-                    try? store.save()
+                    store.saveOrReport()
                 }
             }
             Button("Keep it", role: .cancel) {}
@@ -384,16 +401,37 @@ struct SummaryView: View {
     }
 
     private var shareButton: some View {
-        let text = WorkoutShareText.make(workout, input: coachInput)
-        return ShareLink(item: text, subject: Text(workout.title),
-                         preview: SharePreview("\(workout.title) workout")) {
+        Button {
+            includePrevious = false
+            previewShare = true
+        } label: {
             Label("Share workout summary", systemImage: "bubble.left.and.text.bubble.right")
                 .scaledFont(15, weight: .semibold)
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Opens the share sheet with this workout and previous sets. You choose the recipient.")
+        .sheet(isPresented: $previewShare) {
+            let text = WorkoutShareText.make(workout, input: coachInput, includePrevious: includePrevious)
+            NavigationStack {
+                Form {
+                    Section {
+                        Toggle("Include previous sets and next plan", isOn: $includePrevious)
+                    } footer: {
+                        Text("Review your workout title and exercise names. Gym names and machine notes are omitted.")
+                    }
+                    Section("What you'll share") {
+                        Text(text).textSelection(.enabled)
+                    }
+                    ShareLink(item: text) { Label("Share this text", systemImage: "square.and.arrow.up") }
+                }
+                .navigationTitle("Preview summary")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { previewShare = false } }
+                }
+            }
+        }
+        .accessibilityHint("Review the text and choose whether to include previous sets.")
         .accessibilityIdentifier("sendToChatGPT")
     }
 
@@ -428,7 +466,8 @@ struct SummaryView: View {
 
     private func setsLine(_ entry: ExerciseEntry) -> String {
         entry.completedSets.map { set in
-            entry.isTimed ? (set.weight > 0 ? "\(Fmt.weight(set.weight)) · \(set.reps) sec" : "\(set.reps) sec")
+            if entry.exercise?.isAssisted == true { return "\(Fmt.weight(set.weight)) help × \(set.reps)" }
+            return entry.isTimed ? (set.weight > 0 ? "\(Fmt.weight(set.weight)) · \(set.reps) sec" : "\(set.reps) sec")
                 : set.weight > 0 ? "\(Fmt.weight(set.weight)) × \(set.reps)" : "\(set.reps) reps"
         }.joined(separator: ",  ")
     }

@@ -15,10 +15,16 @@ struct SetTarget: Equatable {
     var lastReps: Int?
     /// Assisted machines: the number is help, so less of it is the harder, forward step.
     var assisted = false
+    var timed = false
 
     /// One line shown next to the set, e.g. "Last time 120 × 10 · beat it with 11".
     var beatText: String {
-        guard let lastWeight, let lastReps else { return "First time: find a weight that feels right" }
+        guard let lastWeight, let lastReps else {
+            if timed { return "First hold · count seconds" }
+            if assisted { return "More help makes the set easier" }
+            return "Find a weight that feels right"
+        }
+        if timed { return "Last time \(lastReps) seconds · aim for \(reps)" }
         let last = lastWeight > 0 ? "\(Fmt.weight(lastWeight)) × \(lastReps)" : "\(lastReps) reps"
         if assisted {
             if weight < lastWeight { return "Less help than \(last) · aim for \(reps) or more" }
@@ -59,10 +65,17 @@ enum Progression {
                               bodyweight: bodyweight, timed: timed, assisted: assisted, now: now, config: config)
         if let setCount, setCount > 0, !suggestion.targets.isEmpty {
             var targets = Array(suggestion.targets.prefix(setCount))
-            while targets.count < setCount, let last = targets.last { targets.append(last) }
+            while targets.count < setCount, var next = targets.last {
+                next.lastWeight = nil
+                next.lastReps = nil
+                targets.append(next)
+            }
             suggestion.targets = targets
         }
-        if assisted { suggestion.targets = suggestion.targets.map { var target = $0; target.assisted = true; return target } }
+        for i in suggestion.targets.indices {
+            suggestion.targets[i].assisted = assisted
+            suggestion.targets[i].timed = timed
+        }
         return suggestion
     }
 
@@ -91,7 +104,9 @@ enum Progression {
                 weight = offset > 0 ? offset : increment
             }
             let targets = Array(repeating: SetTarget(weight: weight, reps: low), count: 3)
-            let text = timed && bodyweight
+            let text = assisted
+                ? "Start with \(Fmt.lb(weight)) of assistance. More help makes each rep easier."
+                : timed && bodyweight
                 ? "First time logging this. Hold for \(low) seconds with good form."
                 : bodyweight
                 ? "First time logging this. Aim for \(low) clean reps per set."
@@ -115,6 +130,11 @@ enum Progression {
                 ? "It has been \(days) days, so today starts with a little more help, \(Fmt.lb(targets.map(\.weight).max() ?? 0)). You will be back quickly."
                 : "It has been \(days) days, so today starts about 10% lighter at \(Fmt.lb(targets.map(\.weight).max() ?? 0)). You will be back up quickly."
             return Suggestion(kind: .layoff, targets: targets, explanation: text)
+        }
+
+        if weightless && last.sets.contains(where: { $0.effort == .failed }) {
+            let targets = last.sets.map { SetTarget(weight: $0.weight, reps: $0.reps, lastWeight: $0.weight, lastReps: $0.reps) }
+            return Suggestion(kind: .hold, targets: targets, explanation: "You marked a set as failed. Match last time before adding more.")
         }
 
         // Body weight moves progress by reps only.
@@ -172,10 +192,12 @@ enum Progression {
 
         // Normal case: same weight, one more rep.
         let targets = last.sets.map {
-            SetTarget(weight: $0.weight, reps: clamp($0.reps + 1, low, high), lastWeight: $0.weight, lastReps: $0.reps)
+            SetTarget(weight: $0.weight, reps: clamp($0.reps + step, low, high), lastWeight: $0.weight, lastReps: $0.reps)
         }
         return Suggestion(kind: .progress, targets: targets,
-                          explanation: "Same weight as last time. Add a rep where you can: \(high) on every set earns the next weight up.")
+                          explanation: timed ? "Same weight. Add five seconds where you can, up to \(high) seconds." :
+                            assisted ? "Keep the same assistance. Reach \(high) clean reps on each set to reduce the help." :
+                            "Same weight as last time. Add a rep where you can: \(high) on every set earns the next weight up.")
     }
 
     /// How many of the most recent sessions (up to 2) were "misses".
@@ -205,7 +227,7 @@ enum Progression {
     /// The nearest real weight: a multiple of `increment`, or on a stack that starts at `start`, `start` plus a multiple.
     /// Weight for the sets still to come after one is logged mid-workout, or nil to leave them alone.
     /// Reaching the top of the rep range (not only going past it) means the weight is light enough
-    /// to move up one real step, so the next set is a small step forward instead of a repeat.
+    /// to offer one optional step on the next set.
     static func weightAfterTopSet(weight: Double, reps: Int, repHigh: Int, increment: Double,
                                   start: Double = 0, isBodyweight: Bool = false, assisted: Bool = false) -> Double? {
         guard weight > 0, !isBodyweight, increment > 0, reps >= repHigh else { return nil }

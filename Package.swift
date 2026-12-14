@@ -19,8 +19,8 @@ let package = Package(
         .target(name: "WorkoutCore", path: ".",
                 exclude: outsideCore + ["NextUp/Assets.xcassets", "NextUp/Design", "NextUp/Models", "NextUp/Services", "NextUp/Views",
                           "NextUp/NextUpApp.swift", "NextUp/PrivacyInfo.xcprivacy",
-                          "Shared/WatchModels.swift", "Shared/RestActivity.swift"],
-                sources: ["NextUp/Core", "Shared/Plates.swift", "Shared/Units.swift"]),
+                          "Shared/RestActivity.swift"],
+                sources: ["NextUp/Core", "Shared/Plates.swift", "Shared/Units.swift", "Shared/WatchModels.swift"]),
         .testTarget(name: "WorkoutCoreTests", dependencies: ["WorkoutCore"], path: "Tests/WorkoutCoreTests"),
     ]
 )

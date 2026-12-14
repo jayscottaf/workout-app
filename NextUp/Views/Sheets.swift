@@ -229,10 +229,10 @@ struct SettingsView: View {
 
                 Section {
                     if health.access == .nothingOn {
-                        Label("Nothing is turned on", systemImage: "exclamationmark.triangle.fill")
+                        Label("No Health data found", systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(Theme.amber)
                             .accessibilityIdentifier("healthNothingOn")
-                        Text("Next Up can't see your cardio or body weight, or save your lifting. Apple only asks once, so switch these on in the Health app.")
+                        Text("Workout saving is off. We found no cardio or body weight. If you expected data, check access in Health.")
                             .font(.subheadline)
                         HealthFixSteps()
                     } else if health.connected {
@@ -442,12 +442,12 @@ struct HealthFixSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("Next Up can't see your cardio or body weight, or save your lifting. Apple only asks once, so switch these on in the Health app.")
+                    Text("Workout saving is off. We found no cardio or body weight. If you expected data, check access in Health.")
                         .font(.subheadline)
                     HealthFixSteps()
                 }
             }
-            .navigationTitle("Turn on Apple Health")
+            .navigationTitle("Apple Health access")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             // Close by itself once something is switched on and the person comes back.

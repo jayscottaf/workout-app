@@ -47,12 +47,14 @@ final class HealthService: ObservableObject {
     /// iOS shows its permission sheet only once, so this is the only way to change them later.
     static let healthAppURL = URL(string: "x-apple-health://")!
 
+    // Keep screenshot and walkthrough data separate from the device's Health store.
+    private let demo = ProcessInfo.processInfo.arguments.contains("-demoData")
     private let store = HKHealthStore()
     private static let connectedKey = "healthConnected"
 
     init() {
         connected = UserDefaults.standard.bool(forKey: Self.connectedKey)
-        checkSaving()
+        if !demo { checkSaving() }
     }
 
     private func checkSaving() {
@@ -89,6 +91,7 @@ final class HealthService: ObservableObject {
 
     /// Shows Apple's permission sheet (only the first time), then loads data.
     func connect() async {
+        guard !demo else { return }
         guard isAvailable else {
             lastError = "Apple Health is not available on this device."
             return
@@ -105,7 +108,7 @@ final class HealthService: ObservableObject {
     }
 
     func refresh() async {
-        guard connected, isAvailable else { return }
+        guard !demo, connected, isAvailable else { return }
         await askForNewTypesIfNeeded()
         checkSaving()
         if let items = try? await fetchCardio() { cardio = items }
@@ -122,6 +125,7 @@ final class HealthService: ObservableObject {
     /// Save a finished lifting session to Apple Health as a strength training workout.
     /// A session this app already saved with the same start time (finished, then reopened) is replaced.
     func saveLifting(start: Date, end: Date) async -> Bool {
+        guard !demo else { return false }
         checkSaving()
         guard connected, isAvailable, savingAllowed, end > start else { return false }
         await removeSavedLifting(startingAt: start)

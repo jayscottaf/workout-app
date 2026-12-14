@@ -150,7 +150,9 @@ struct SummaryView: View {
             .padding(.vertical, 10)
             .background(Theme.bg)
         }
-        .task(id: workout.id) { await loadCoach() }
+        .task(id: editing) {
+            if !editing { await loadCoach() }
+        }
         .onAppear {
             guard isFresh else { return }
             withAnimation(.spring(duration: 0.6, bounce: 0.4).delay(0.15)) { appeared = true }
@@ -289,6 +291,7 @@ struct SummaryView: View {
             }
         }
         .card()
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("coachCard")
     }
 
@@ -356,18 +359,15 @@ struct SummaryView: View {
     }
 
     private func loadCoach() async {
-        guard AICoach.isAvailable, coachOn else { return }
-        if let saved = CoachBriefCache.get(workout.id) {
-            brief = saved
-        } else if isFresh {
-            thinking = true
-            let input = CoachBrief.input(for: workout, workouts: workouts, gyms: gyms)
-            let made = await AICoach.brief(for: input)
-            if let made { CoachBriefCache.set(made, for: workout.id) }
-            withAnimation(.easeInOut(duration: 0.25)) {
-                brief = made
-                thinking = false
-            }
+        guard isFresh, AICoach.isAvailable, coachOn else { return }
+        // Never reuse a verdict from before an edit or a reopened workout.
+        brief = nil
+        thinking = true
+        let made = await AICoach.brief(for: coachInput)
+        guard !Task.isCancelled else { return }
+        withAnimation(.easeInOut(duration: 0.25)) {
+            brief = made
+            thinking = false
         }
         if isFresh, gap == nil, added == nil {
             let gym = gyms.first { $0.id == workout.gymID }?.info
@@ -378,17 +378,22 @@ struct SummaryView: View {
 
     // MARK: send to ChatGPT
 
+    private var coachInput: CoachBrief.Input {
+        CoachBrief.input(for: workout, workouts: workouts, gyms: gyms,
+                         rangeOverrides: Store.rangeOverrides(exercisePrefs))
+    }
+
     private var shareButton: some View {
-        let text = WorkoutShareText.make(workout, input: CoachBrief.input(for: workout, workouts: workouts, gyms: gyms))
+        let text = WorkoutShareText.make(workout, input: coachInput)
         return ShareLink(item: text, subject: Text(workout.title),
                          preview: SharePreview("\(workout.title) workout")) {
-            Label("Send to ChatGPT", systemImage: "bubble.left.and.text.bubble.right")
+            Label("Share workout summary", systemImage: "bubble.left.and.text.bubble.right")
                 .scaledFont(15, weight: .semibold)
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Shares a summary of this workout to ChatGPT, Claude or any app, to ask about it")
+        .accessibilityHint("Opens the share sheet with this workout and previous sets. You choose the recipient.")
         .accessibilityIdentifier("sendToChatGPT")
     }
 

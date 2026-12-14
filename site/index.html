@@ -190,7 +190,7 @@
 <header class="nav" id="nav">
   <div class="wrap">
     <a class="brand" href="#top"><img src="/img/icon.png" alt="" width="30" height="30">Next Up</a>
-    <a class="btn btn-volt btn-sm" href="#beta">Join the beta</a>
+    <a class="btn btn-volt btn-sm" href="#waitlist">Join the waitlist</a>
   </div>
 </header>
 
@@ -202,7 +202,7 @@
         <h1>Open it.<br>See what's next.<br><span class="v">Beat last time.</span></h1>
         <p class="lede">Next Up knows which workout comes next, shows the numbers you lifted last time, and times your rest. You just lift.</p>
         <div class="cta-row">
-          <a class="btn btn-volt" href="#beta">Join the beta</a>
+          <a class="btn btn-volt" href="#waitlist">Join the waitlist</a>
           <a class="btn btn-ghost" href="#video">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>
             Watch the video
@@ -315,17 +315,11 @@
       <div class="beta reveal">
         <div>
           <h2>Try the beta.</h2>
-          <p>Next Up is in testing on Apple's TestFlight. It's free, and your feedback shapes what comes next.</p>
-          <ol class="steps">
-            <li>Tap the button on your iPhone.</li>
-            <li>Install TestFlight from the App Store if asked.</li>
-            <li>Tap Accept, then Install.</li>
-          </ol>
+          <p>Testing is free on iPhone through Apple’s TestFlight. Join the waitlist and we’ll email you when an invitation is available.</p>
         </div>
         <div>
-          <!-- BETA: replace href with the public TestFlight link (https://testflight.apple.com/join/XXXXXXXX) and remove data-pending. -->
-          <a class="btn" id="beta-link" href="#beta" data-pending="true">Join on TestFlight</a>
-          <div class="note" id="beta-note">Public link coming very soon. <a href="#waitlist" style="color:inherit">Join the waitlist</a> and you'll hear first.</div>
+          <a class="btn" id="beta-link" href="#waitlist">Join the waitlist</a>
+          <div class="note" id="beta-note">You’ll need TestFlight to install the beta.</div>
         </div>
       </div>
     </div>
@@ -424,10 +418,6 @@
   new IntersectionObserver(es=>es.forEach(e=>{ if(e.isIntersecting){ if(!still||!v.muted) v.play().catch(syncPlay);} else if(v.muted) v.pause(); }),{threshold:.35}).observe(pl);
   syncMute(); syncPlay();
 
-  // Beta link not live yet
-  const b=document.getElementById('beta-link');
-  if(b.dataset.pending==='true'){ b.addEventListener('click',e=>e.preventDefault()); b.style.opacity=.85; b.style.cursor='default'; }
-  else document.getElementById('beta-note').textContent='Opens in TestFlight on iPhone';
   // ---- Waitlist, voting and suggestions ----
   const shownAt=Date.now();
   // First-touch channel tag from ?ref= (e.g. ?ref=tiktok), kept for later visits
@@ -435,9 +425,12 @@
   try{ if(refNow && !localStorage.getItem('nu_ref')) localStorage.setItem('nu_ref',refNow); }catch(e){}
   const ref=()=>{try{return localStorage.getItem('nu_ref')||refNow}catch(e){return refNow}};
   async function send(url,data){
+    // A fast submission (e.g. email autofill) must result in a real save.
+    const remaining=2500-(Date.now()-shownAt);
+    if(remaining>0) await new Promise(resolve=>setTimeout(resolve,remaining));
     const r=await fetch(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...data,ref:ref(),t:Date.now()-shownAt})});
     let j={}; try{j=await r.json()}catch(e){}
-    if(!r.ok) throw new Error(j.error||'Something went wrong. Please try again.');
+    if(!r.ok || j.ok!==true) throw new Error(j.error||'Something went wrong. Please try again.');
     return j;
   }
   function wire(form,url,collect,okText){
@@ -486,10 +479,11 @@
     v.setAttribute('aria-label',(on?'Remove your vote for ':'Vote for ')+title+', '+n+' vote'+(n===1?'':'s'));
   }
   async function vote(v,title){
-    const id=v.dataset.id, on=!mine.has(id);
+    const id=v.dataset.id, on=!mine.has(id); v.disabled=true;
     on?mine.add(id):mine.delete(id); counts[id]=Math.max(0,(counts[id]||0)+(on?1:-1)); saveMine(); paint(v,title);
     try{ const j=await send('/api/vote',{idea:id,on}); if(j.counts){counts=j.counts; listEl.querySelectorAll('button.vote').forEach(b=>paint(b,b.closest('.idea').querySelector('b').textContent));} }
     catch(err){ on?mine.delete(id):mine.add(id); counts[id]=Math.max(0,(counts[id]||0)+(on?-1:1)); saveMine(); paint(v,title); alertLine(err.message); }
+    finally{ v.disabled=false; }
   }
   function alertLine(t){ const m=document.querySelector('#sg .msg'); m.className='msg err'; m.textContent=t; }
   fetch('/api/board').then(r=>r.json()).then(j=>{counts=j.counts||{}; render(j.ideas||[]);}).catch(()=>{listEl.innerHTML='<li class="idea"><div class="txt"><span>Couldn\'t load ideas right now.</span></div></li>';});

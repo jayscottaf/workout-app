@@ -3,9 +3,9 @@
 
 # Next Up: Workout Log App privacy policy
 
-Last updated: December 8, 2026
+Last updated: December 14, 2026
 
-Next Up is a workout log for iPhone and Apple Watch. The short version: your workouts stay on your devices and in your own iCloud. The app has no accounts, no ads, no analytics and no tracking, and it does not send your information to the developer or to anyone else.
+Next Up is a workout log for iPhone and Apple Watch. The short version: your workouts stay on your devices and in your own iCloud. The app has no accounts, no ads, no analytics and no tracking, and it does not automatically send your information to the developer or other people.
 
 ## What the app stores
 
@@ -18,6 +18,10 @@ Setup and Settings also ask an optional question about your sex. If you answer i
 If you choose to connect Apple Health, Next Up reads your cardio workouts (runs, walks, rides, elliptical, stairs, hikes and similar) and body weight to show them next to your lifting, reads heart rate and calories on Apple Watch while you lift, and saves each lifting session to Apple Health as a strength workout. You can turn any of this off at any time in the Health app or in iPhone Settings.
 
 Information from Apple Health is used only to show it to you inside the app. It is never sent to the developer, never shared with or sold to anyone, and never used for advertising or marketing.
+
+## Coaching and sharing
+
+On supported iPhones, Apple Intelligence can rephrase a workout summary on the device. Next Up calculates the next target locally. You can turn the coach verdict off in Settings. If you choose Share workout summary, the system share sheet lets you send the workout title, date, duration, exercise names, sets, effort, records, previous results and next target to an app or recipient you select. The text omits the gym field, machine notes and Apple Health data. The receiving service’s privacy policy applies to what you choose to send.
 
 ## Exporting your data
 

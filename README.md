@@ -11,6 +11,8 @@ A native iPhone workout tracker (SwiftUI + SwiftData, iOS 17+) built around a ro
 
 To explore with six weeks of sample history (kept in memory, never saved): Product → Scheme → Edit Scheme → Run →
 Arguments → add `-demoData`.
+Add `-coachPreview` to see the rule-based coach card on the simulator. On a supported phone,
+Apple Intelligence can reword the recap. The planner always supplies the next target.
 
 ## What it does
 
@@ -22,6 +24,7 @@ Arguments → add `-demoData`.
 | Fast logging | Sets pre-filled with today's target, one tap to confirm, +/- for weight and reps (hold to keep changing, or tap the weight to type it, for big jumps like 135 to 225), rest timer starts by itself. |
 | Plates and warm-ups | Barbell and plate-loaded exercises show what to put on each side (45 lb bar, standard plates), on the phone and the Watch. The phone also suggests lighter warm-up sets before the first set; they are not logged. |
 | Rest on the Lock Screen | The rest countdown shows on the Lock Screen and in the Dynamic Island (a Live Activity), so you can see it without opening the app. |
+| Overtime | After the countdown ends, the timer shows how long you have gone over. You can extend or end the rest. |
 | Fix a past workout | Open a workout from the calendar or the summary, tap Edit, and change or remove a set. Personal records are worked out again afterwards. |
 | Beat last time | Every set shows what you did last time and the number that beats it. |
 | Gyms | Each gym has its own equipment list. Machines keep a separate history per machine; dumbbells, barbells and body weight share one history everywhere. |
@@ -41,7 +44,7 @@ Arguments → add `-demoData`.
 | How it felt | Press and hold a logged set to mark it easy, hard or failed. All easy at the top of the range jumps two steps; a failed set holds the weight. Optional. |
 | Larger Text | Text follows the iPhone's text size, up to the largest standard size (the bigger accessibility sizes are capped there so words and the timer don't break). |
 | iCloud | Workouts, gyms and exercises sync through your private iCloud when it is on for the app. Routine and settings stay on the phone. |
-| Privacy | Everything stays on your devices: no accounts, ads, analytics or tracking. `NextUp/PrivacyInfo.xcprivacy` and `NextUpWatch/PrivacyInfo.xcprivacy` are Apple's privacy manifests; The privacy policy is published at https://sites.google.com/view/next-up-privacy-policy (text in `docs/privacy.md`) and linked from Settings. |
+| Privacy | No app account, ads, analytics or tracking. Sharing a workout summary opens the system share sheet so you choose the recipient. The app policy is in `docs/privacy.md`. The website has its own policy in `site/privacy.html`. |
 
 ## Apple Watch
 
@@ -92,19 +95,48 @@ Shared/             The data the phone and the Watch send each other, plus the p
 NextUpUITests/      Drives the app in the simulator through the main flow and screenshots each step.
 Tests/              Unit tests for the rules.
 docs/               The privacy policy web page.
+site/               Landing page, waitlist and feature voting API.
+promo/              Remotion video project, screenshots and voiceovers.
 ```
 
 ## Tests
+
+Run the rules and coach tests on macOS or Linux.
 
 ```bash
 swift test
 ```
 
-runs the 34 rule tests (works on a Mac or Linux, no simulator needed).
+For the iPhone walkthrough and regression tests, choose a simulator installed on your Mac.
 
 ```bash
-xcodebuild test -project NextUp.xcodeproj -scheme NextUp -destination 'platform=iOS Simulator,name=iPhone 16'
+xcodebuild test -project NextUp.xcodeproj -scheme NextUp \
+  -destination 'platform=iOS Simulator,name=iPhone 17e' \
+  -skip-testing:NextUpUITests/MarketingShotsTests
 ```
 
-builds the app and runs the simulator walkthrough. The same two steps run automatically on GitHub for every push
-(`.github/workflows/ios.yml`); screenshots are attached to each run under Artifacts.
+GitHub runs the rules and walkthrough on pull requests and pushes to `main`. The separate
+marketing workflow captures promotional screenshots. Test real Health permissions and
+Apple Intelligence on a supported device before release.
+
+## Website and videos
+
+Use `main` for the app, site and promotional assets. With Node 22.13 or newer in the 22.x series,
+run these checks from the repository root.
+
+```bash
+npm --prefix site ci
+npm --prefix site test
+npm --prefix promo ci
+npm --prefix promo run lint
+npm --prefix promo run build
+```
+
+The website tests use in-memory storage. For a Vercel deployment, set the project root to
+`site`, connect a private Blob store (`BLOB_READ_WRITE_TOKEN`), set a stable secret
+`HASH_SALT` and check the allowed hosts in `site/api/_lib.js`. Exports stay disabled until
+`EXPORT_KEY` is set. The beta buttons go to the waitlist until a public TestFlight link is
+available. Signups are stored for later invitations. The site does not send email.
+
+Run `npm --prefix promo run dev` to preview videos in Remotion Studio. Set
+`REMOTION_BROWSER_EXECUTABLE` to a local Chrome executable to override the default browser.

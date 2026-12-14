@@ -12,10 +12,12 @@ final class CoachBriefTests: XCTestCase {
     private func exercise(_ name: String, today: [(Double, Int)], last: [(Double, Int)]? = nil, range: ClosedRange<Int> = 8...12,
                           increment: Double = 5, start: Double = 0, machine: String = "", settings: String = "",
                           smithBar: Double? = nil, assisted: Bool = false) -> CoachBrief.Exercise {
-        CoachBrief.Exercise(exerciseID: name, name: name, sets: sets(today),
+        let next = Progression.suggest(sessions: [Session(date: now, sets: sets(today))], range: range,
+                                       increment: increment, start: start, starterWeight: 0, bodyweight: false, assisted: assisted, now: now)
+        return CoachBrief.Exercise(exerciseID: name, name: name, sets: sets(today),
                             earlier: last.map { [Session(date: ago(4), sets: sets($0))] } ?? [],
-                            range: range, increment: increment, start: start, assisted: assisted,
-                            machine: machine, settings: settings, smithBar: smithBar)
+                            range: range, start: start, assisted: assisted,
+                            machine: machine, settings: settings, smithBar: smithBar, next: next)
     }
 
     // MARK: outcome and tip
@@ -33,19 +35,19 @@ final class CoachBriefTests: XCTestCase {
         // Top of the range on every set on a 2.5, 7.5 … stack: the rules move it up one real step, the tip says where.
         let press = exercise("Chest press", today: [(67.5, 12), (67.5, 12)], last: [(67.5, 11), (67.5, 10)],
                              start: 2.5, machine: "Chest press machine", settings: "Seat 4")
-        let tip = CoachBrief.tip([press], date: now)
+        let tip = CoachBrief.tip([press])
         XCTAssertEqual(tip, "Chest press moves up to 72.5 lb on the stack, seat 4. Aim for 8 or more.")
     }
 
     func testTipGivesSmithPlatesOnThatGymsBar() {
         let smith = exercise("Smith squat", today: [(130, 12), (130, 12)], range: 8...12, increment: 10, smithBar: 25)
-        XCTAssertEqual(CoachBrief.tip([smith], date: now),
+        XCTAssertEqual(CoachBrief.tip([smith]),
                        "Smith squat moves up to 140 lb (each side: 45 + 10 + 2.5 on the 25 lb bar). Aim for 8 or more.")
     }
 
     func testTipStaysPutInsideTheRange() {
         let curl = exercise("Curl", today: [(25, 10), (25, 9)], last: [(25, 9), (25, 9)], range: 8...12)
-        XCTAssertEqual(CoachBrief.tip([curl], date: now),
+        XCTAssertEqual(CoachBrief.tip([curl]),
                        "Stay at 25 lb on Curl and add a rep where you can: 12 on every set earns the next step.")
     }
 
@@ -61,9 +63,9 @@ final class CoachBriefTests: XCTestCase {
     }
 
     func testTipUsesTheTopWorkingWeight() {
-        // A pyramid inside the range stays at the heaviest weight, not the first set's.
+        // Name both the opening set and the top of the pyramid.
         let press = exercise("Bench", today: [(35, 12), (40, 12), (45, 11)], last: [(35, 12), (40, 11), (45, 10)])
-        XCTAssertTrue(CoachBrief.tip([press], date: now).hasPrefix("Stay at 45 lb on Bench"))
+        XCTAssertEqual(CoachBrief.tip([press]), "Start Bench at 35 lb for 12 reps. The heaviest set is 45 lb.")
     }
 
     func testOneExerciseIsNamed() {
@@ -87,13 +89,26 @@ final class CoachBriefTests: XCTestCase {
     func testAIWordsAreKeptOnlyWhenTheNumbersMatch() {
         let rules = CoachBrief.Brief(verdict: "Strong session: you beat last time on 2 of 3 exercises.",
                                      tip: "Chest press moves up to 72.5 lb on the stack, seat 4. Aim for 8 or more.")
-        let facts = "- Chest press: 67.5 × 12, 67.5 × 12\n" + rules.verdict + "\n" + rules.tip
-        let good = CoachBrief.Brief(verdict: "Nice work: 2 of 3 lifts went up.",
-                                    tip: "Chest press earned 72.5 lb next time (seat 4); aim for 8 or more.")
-        XCTAssertEqual(CoachBrief.checked(good, rules: rules, facts: facts), good)
-        // A made-up weight in the verdict, and a tip that dropped the seat: both fall back to the rules' words.
-        let bad = CoachBrief.Brief(verdict: "Try 80 lb next time.", tip: "Chest press moves up to 72.5 lb. Aim for 8.")
-        XCTAssertEqual(CoachBrief.checked(bad, rules: rules, facts: facts), rules)
+        let good = "Nice work: 2 of 3 lifts went up."
+        XCTAssertEqual(CoachBrief.checked(good, rules: rules), .init(verdict: good, tip: rules.tip))
+        XCTAssertEqual(CoachBrief.checked("Try 80 lb next time.", rules: rules), rules)
+        XCTAssertEqual(CoachBrief.checked("72.5 lb today.", rules: rules), rules)
+    }
+
+    func testUnmatchedMachineHasNoNextTarget() {
+        var press = exercise("Press", today: [(80,12)])
+        press.next = nil
+        XCTAssertEqual(CoachBrief.tip([press]), "")
+    }
+
+    func testCoachRespectsFailedSetAndAssistance() {
+        var press = exercise("Press", today: [(80,12)])
+        press.sets[0].effort = .failed
+        press.next = Progression.suggest(sessions: [Session(date: now, sets: press.sets)], range: press.range,
+                                         increment: 10, starterWeight: 0, bodyweight: false, now: now)
+        XCTAssertEqual(CoachBrief.tip([press]), "Start Press at 80 lb for 12 reps.")
+        let assisted = exercise("Pull-up", today: [(60,12)], increment: 10, assisted: true)
+        XCTAssertEqual(CoachBrief.tip([assisted]), "Start Pull-up with 50 lb of assistance for 8 reps.")
     }
 
     // MARK: balance gap

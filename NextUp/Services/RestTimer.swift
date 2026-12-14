@@ -281,16 +281,17 @@ final class RestTimer: ObservableObject {
             return
         }
         let id = notificationID
-        let delay = max(1, endDate.timeIntervalSinceNow)
-        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
-            guard granted else { return }
+        Task { @MainActor [weak self] in
+            guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true,
+                  self?.endDate == endDate, endDate > Date() else { return }
+            let delay = max(1, endDate.timeIntervalSinceNow)
             center.removePendingNotificationRequests(withIdentifiers: [id])
             let content = UNMutableNotificationContent()
             content.title = "Rest is over"
             content.body = "Time for your next set."
             content.sound = .default
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false)
-            center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
+            try? await center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
         }
     }
 }

@@ -147,7 +147,7 @@ struct WelcomeView: View {
                         .listRowBackground(Color.clear)
                         .accessibilityIdentifier("welcomeStart")
                 } footer: {
-                    Text("Your workouts are kept only on this iPhone and your Apple Watch. You can export a backup any time in Settings.")
+                    Text("Your workouts are saved on this iPhone and shared with your paired Apple Watch. If iCloud is enabled for Next Up, they can sync through your private iCloud account. Settings lets you export a spreadsheet.")
                 }
             }
             .scrollContentBackground(.hidden)

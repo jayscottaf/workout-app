@@ -11,5 +11,8 @@ Config.setRspack(true);
 Config.setVideoImageFormat("jpeg");
 Config.setOverwriteOutput(true);
 Config.setDefaultPremountInSeconds(2);
-Config.setBrowserExecutable("/opt/pw-browsers/chromium");
+// Use Remotion's default browser unless a local installation is specified.
+if (process.env.REMOTION_BROWSER_EXECUTABLE) {
+  Config.setBrowserExecutable(process.env.REMOTION_BROWSER_EXECUTABLE);
+}
 Config.setChromeMode("chrome-for-testing");

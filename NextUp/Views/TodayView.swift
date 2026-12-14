@@ -622,7 +622,7 @@ struct TodayView: View {
     @ViewBuilder
     private var cardioCard: some View {
         if health.access == .nothingOn {
-            // Connected, but every switch was left off on Apple's sheet: point to the fix.
+            // An empty Health store and denied reads look the same.
             Button { showHealthFix = true } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "heart.slash.fill")
@@ -632,8 +632,8 @@ struct TodayView: View {
                         .background(Theme.amberDim, in: Circle())
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Apple Health is switched off").scaledFont(15, weight: .bold)
-                        Text("Tap to see how to turn it on")
+                        Text("Check Apple Health access").scaledFont(15, weight: .bold)
+                        Text("No data found. Workout saving is off.")
                             .scaledFont(13)
                             .foregroundStyle(Theme.muted)
                     }

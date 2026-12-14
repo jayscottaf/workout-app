@@ -45,7 +45,8 @@ export async function guard(request, { maxPerMin = 8 } = {}) {
   if (!body || typeof body !== 'object') return { error: json({ error: 'Bad request' }, 400) };
   // Honeypot: real people never fill the hidden "website" field.
   // Timing: the form sends how long it was on screen; bots submit instantly.
-  const bot = (body.website && String(body.website).length > 0) || !(Number(body.t) >= 2500);
+  const bot = Boolean(body.website && String(body.website).length > 0);
+  if (!bot && !(Number(body.t) >= 2500)) return { error: json({ error: 'Please wait a moment and try again.' }, 429) };
   const ip = clientIp(request);
   const now = Date.now();
   const bucket = `${ip}|${new URL(request.url).pathname}`;

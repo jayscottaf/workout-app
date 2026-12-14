@@ -473,6 +473,22 @@ enum Store {
 
     // MARK: plain-language summary
 
+    /// Share the same machine, rep overrides and workout history across both summaries.
+    static func summaryPlans(_ workout: Workout, workouts: [Workout], gym: GymInfo?,
+                             rangeOverrides: [String: ClosedRange<Int>]) -> [PlannedExercise] {
+        // A calendar entry describes the next target as of that workout, using no later sessions.
+        let previous = finished(workouts).filter { $0.startedAt < workout.startedAt }
+        let history = History([workout.record] + previous.map(\.record))
+        return workout.sortedEntries.compactMap { entry -> PlannedExercise? in
+            guard !entry.completedSets.isEmpty, let exercise = entry.exercise,
+                  !ExerciseCatalog.isRetired(exercise.id), Planner.isAvailable(exercise, gym: gym) else { return nil }
+            let plan = Planner.planExercise(exercise, slotID: entry.slotID, gym: gym, history: history,
+                                            rangeOverrides: rangeOverrides, now: workout.endedAt ?? workout.startedAt)
+            // Another machine (or one that no longer exists) cannot use this session's history.
+            return plan.historyKey == entry.historyKey ? plan : nil
+        }
+    }
+
     static func summaryText(_ workout: Workout, workouts: [Workout], gym: GymInfo?,
                             rangeOverrides: [String: ClosedRange<Int>]) -> String {
         let sets = workout.completedSets
@@ -484,17 +500,7 @@ enum Store {
             let beat = comparable.filter(\.beatLastTime).count
             parts.append("You beat last time on \(beat) of \(comparable.count) sets.")
         }
-        // A calendar entry describes the next target as of that workout, using no later sessions.
-        let previous = finished(workouts).filter { $0.startedAt < workout.startedAt }
-        let history = History([workout.record] + previous.map(\.record))
-        let plans = workout.sortedEntries.compactMap { entry -> PlannedExercise? in
-            guard !entry.completedSets.isEmpty, let exercise = entry.exercise,
-                  !ExerciseCatalog.isRetired(exercise.id), Planner.isAvailable(exercise, gym: gym) else { return nil }
-            let plan = Planner.planExercise(exercise, slotID: entry.slotID, gym: gym, history: history,
-                                            rangeOverrides: rangeOverrides, now: workout.endedAt ?? workout.startedAt)
-            // Another machine (or one that no longer exists) cannot use this session's history.
-            return plan.historyKey == entry.historyKey ? plan : nil
-        }
+        let plans = summaryPlans(workout, workouts: workouts, gym: gym, rangeOverrides: rangeOverrides)
         let increase = plans.first { $0.suggestion.kind == .increase }
         let other = plans.first { $0.suggestion.kind != .increase }
         for plan in [increase, other].compactMap({ $0 }) {

@@ -16,10 +16,8 @@ enum CoachBrief {
         /// Earlier sessions on the same equipment, newest first (today not included).
         var earlier: [Session]
         var range: ClosedRange<Int>
-        var increment: Double
         /// Where the weight stack's numbers begin (2.5 on a 2.5, 7.5, 12.5 … stack), 0 for most.
         var start: Double = 0
-        var bodyweight = false
         var timed = false
         var assisted = false
         /// The machine at this gym ("Chest press machine"), empty for free weights.
@@ -28,6 +26,7 @@ enum CoachBrief {
         var settings = ""
         /// The Smith bar at this gym, in pounds, when the exercise is on a Smith machine.
         var smithBar: Double?
+        var next: Suggestion?
 
         var top: SetRecord? { sets.max { ($0.weight, $0.reps) < ($1.weight, $1.reps) } }
         var last: Session? { earlier.first }
@@ -69,14 +68,6 @@ enum CoachBrief {
         if up > down { return .better }
         if down > up { return .worse }
         return .same
-    }
-
-    /// What the app will suggest next time for this exercise, by the same rules the Today screen uses.
-    static func nextTime(_ exercise: Exercise, on date: Date) -> Suggestion {
-        let today = Session(date: date, sets: exercise.sets)
-        return Progression.suggest(sessions: [today] + exercise.earlier, range: exercise.range, increment: exercise.increment,
-                                   start: exercise.start, starterWeight: 0, bodyweight: exercise.bodyweight,
-                                   timed: exercise.timed, assisted: exercise.assisted, now: date)
     }
 
     /// "72.5 lb on the stack, seat 4", "135 lb (each side: 45 + 10 on the 25 lb bar)", or just "60 lb".
@@ -135,42 +126,40 @@ enum CoachBrief {
         if let star = better.max(by: { gain($0.0) < gain($1.0) })?.0, let top = star.top, let before = star.last?.sets.max(by: { ($0.weight, $0.reps) < ($1.weight, $1.reps) }) {
             second = "\(star.name) led the way: \(setText(top, timed: star.timed)), up from \(setText(before, timed: star.timed))."
         } else if let shortfall = worse.first?.0 {
-            second = "\(shortfall.name) was lighter than last time; the plan keeps it steady so you can build back."
+            second = "\(shortfall.name) came in below the previous session."
         } else if let longest = done.max(by: { $0.sets.count < $1.sets.count }), let top = longest.top {
             second = "\(longest.name) topped out at \(setText(top, timed: longest.timed))."
         }
 
         return Brief(verdict: [first, second].filter { !$0.isEmpty }.joined(separator: " "),
-                     tip: tip(done, date: input.date))
+                     tip: tip(done))
     }
 
-    /// The one most useful thing for next time: a step up first, then a back-off, then the rep to chase.
-    static func tip(_ exercises: [Exercise], date: Date) -> String {
-        let plans = exercises.map { (exercise: $0, plan: nextTime($0, on: date)) }
-        if let up = plans.first(where: { $0.plan.kind == .increase }) {
-            let weights = up.plan.targets.map(\.weight)
-            let weight = (up.exercise.assisted ? weights.min() : weights.max()) ?? 0
-            let low = up.exercise.range.lowerBound
-            if up.exercise.assisted {
-                return "\(up.exercise.name) gets less help: \(whereText(up.exercise, weight: weight)). Aim for \(low) or more."
-            }
-            return "\(up.exercise.name) moves up to \(whereText(up.exercise, weight: weight)). Aim for \(low) or more."
+    /// Use the same first target as the planner, even when later sets have a different load.
+    static func tip(_ exercises: [Exercise]) -> String {
+        let eligible = exercises.filter { !$0.sets.isEmpty && $0.next?.targets.first != nil }
+        guard let exercise = eligible.first(where: { $0.next?.kind == .increase }) ?? eligible.first,
+              let plan = exercise.next, let target = plan.targets.first else { return "" }
+        let name = exercise.name
+        let weight = whereText(exercise, weight: target.weight)
+        if exercise.assisted {
+            return "Start \(name) with \(Fmt.lb(target.weight)) of assistance for \(target.reps) reps."
         }
-        if let down = plans.first(where: { $0.plan.kind == .backOff && !$0.exercise.assisted }) {
-            let weight = down.plan.targets.map(\.weight).max() ?? 0
-            return "\(down.exercise.name) drops to \(whereText(down.exercise, weight: weight)) to rebuild, then climbs again."
+        if exercise.timed || target.weight == 0 {
+            return "Start \(name) at \(SetCount.amount(weight: target.weight, count: target.reps, timed: exercise.timed))."
         }
-        if let hold = plans.first(where: { $0.plan.kind == .hold }) {
-            return "Hold \(hold.exercise.name) where it is and match today with clean reps before pushing on."
+        if plan.targets.contains(where: { $0.weight != target.weight }) {
+            let top = plan.targets.map(\.weight).max() ?? target.weight
+            return "Start \(name) at \(weight) for \(target.reps) reps. The heaviest set is \(Fmt.lb(top))."
         }
-        if let same = plans.first(where: { !$0.exercise.bodyweight && $0.plan.kind == .progress && ($0.plan.targets.first?.weight ?? 0) > 0 }),
-           let weight = same.plan.targets.map(\.weight).max() {
-            return "Stay at \(whereText(same.exercise, weight: weight)) on \(same.exercise.name) and add a rep where you can: \(same.exercise.range.upperBound) on every set earns the next step."
+        switch plan.kind {
+        case .increase:
+            return "\(name) moves up to \(weight). Aim for \(target.reps) or more."
+        case .progress:
+            return "Stay at \(weight) on \(name) and add a rep where you can: \(exercise.range.upperBound) on every set earns the next step."
+        default:
+            return "Start \(name) at \(weight) for \(target.reps) reps."
         }
-        if let exercise = exercises.first {
-            return exercise.timed ? "Hold each \(exercise.name) 5 seconds longer." : "Aim for one more rep per set on \(exercise.name)."
-        }
-        return ""
     }
 
     /// How much better today's best set was than last time's, roughly (estimated one-rep max gain).
@@ -204,7 +193,6 @@ enum CoachBrief {
             lines.append(line)
         }
         lines.append("Summary to reword: \(brief.verdict)")
-        lines.append("Tip for next time (keep every number exactly): \(brief.tip)")
         return lines.joined(separator: "\n")
     }
 
@@ -229,16 +217,12 @@ enum CoachBrief {
         return result.map { $0.replacingOccurrences(of: ",", with: "") }
     }
 
-    /// Keeps the model's words only where they stick to the facts: no new numbers anywhere, and the tip
-    /// still carries every number of the rules' tip (the weight, the stack, the seat). Otherwise the rules' words.
-    static func checked(_ reply: Brief, rules: Brief, facts: String) -> Brief {
-        func clean(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
-        let verdict = clean(reply.verdict)
-        let tip = clean(reply.tip)
-        let verdictOK = !verdict.isEmpty && verdict.count <= 320 && usesOnlyKnownNumbers(verdict, facts: facts)
-        let tipOK = !tip.isEmpty && tip.count <= 240 && usesOnlyKnownNumbers(tip, facts: facts)
-            && Set(numbers(in: rules.tip)).isSubset(of: Set(numbers(in: tip)))
-        return Brief(verdict: verdictOK ? verdict : rules.verdict, tip: tipOK ? tip : rules.tip)
+    // Only the verdict can be rephrased. The planner owns the target, units and direction.
+    static func checked(_ reply: String, rules: Brief) -> Brief {
+        let verdict = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !verdict.isEmpty, verdict.count <= 320,
+              usesOnlyKnownNumbers(verdict, facts: rules.verdict) else { return rules }
+        return Brief(verdict: verdict, tip: rules.tip)
     }
 
     // MARK: balance across the split

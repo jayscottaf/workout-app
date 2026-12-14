@@ -86,6 +86,42 @@ final class LaunchRegressionTests: XCTestCase {
     }
 
     @MainActor
+    func testFractionalWeightFitsDuringLoggingAndEditing() {
+        let app = launch()
+        addChestPress(in: app)
+        let weight = app.buttons["typeWeight"]
+        for _ in 0..<4 where !weight.isHittable { app.swipeUp() }
+        weight.tap()
+        let field = app.alerts.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("127.5")
+        app.alerts.buttons.matching(NSPredicate(format: "label == 'Set'")).firstMatch.tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 5))
+        func checkDigits(_ name: String) {
+            XCTAssertTrue(weight.waitForExistence(timeout: 5))
+            XCTAssertTrue(weight.label.hasPrefix("Weight: 127.5 "))
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = name
+            image.lifetime = .keepAlways
+            add(image)
+            // The accessibility label is complete even when the visible number is truncated.
+            XCTAssertGreaterThanOrEqual(weight.frame.width, 68, "Allow space for 127.5 between both 44 pt controls")
+        }
+        checkDigits("127.5 during workout")
+        app.buttons["logSet"].tap()
+        app.endRest()
+        showSummary(in: app)
+        let edit = app.buttons["editWorkout"]
+        for _ in 0..<5 where !edit.isHittable { app.swipeUp() }
+        edit.tap()
+        let row = app.buttons["editSetRow"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        checkDigits("127.5 in saved workout")
+    }
+
+    @MainActor
     private func launch(coach: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-demoData", "-weightUnit", "lb"]

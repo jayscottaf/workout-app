@@ -18,6 +18,8 @@ struct GymsView: View {
     @State private var nameDraft = ""
     @State private var confirmDelete = false
     @State private var tickingGym: Gym?
+    @State private var group: MuscleGroup?
+    @State private var query = ""
 
     private var currentGym: Gym? { gyms.first { $0.id.uuidString == currentGymID } ?? gyms.first }
     private var selected: Gym? { gyms.first { $0.id == selectedID } ?? currentGym }
@@ -63,10 +65,19 @@ struct GymsView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("chooseEquipment")
-                    let shared = gym.sortedEquipment.filter { $0.type?.category != .machine }
-                    let machines = gym.sortedEquipment.filter { $0.type?.category == .machine }
+                    EquipmentFilterBar(group: $group, query: $query)
+                    let types = EquipmentDirectory.matching(query, group: group, gym: gym.info)
+                    let ids = Set(types.map(\.id))
+                    let filtered = gym.items.filter { ids.contains($0.type?.catalogID ?? $0.typeID) }
+                        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+                    let shared = filtered.filter { $0.type?.category != .machine }
+                    let machines = filtered.filter { $0.type?.category == .machine }
+                    if filtered.isEmpty {
+                        Text("No matching equipment at this gym. Tap Add equipment to find more.")
+                            .foregroundStyle(Theme.muted)
+                    }
                     if !shared.isEmpty {
-                        section("Free weights · one history everywhere", shared, counts: counts)
+                        section("Free weights and body weight", shared, counts: counts)
                     }
                     if !machines.isEmpty {
                         section("Machines · tracked separately here", machines, counts: counts)
@@ -241,13 +252,15 @@ struct AddGymSheet: View {
     let onSave: (String, [String]) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
-    /// A new gym starts with everything ticked. Untick what it doesn't have, now or later.
+    @State private var group: MuscleGroup?
+    @State private var query = ""
+    /// Start with the usual stations and let the user adjust them.
     @State private var chosen = Set(EquipmentCatalog.commonIDs)
     @State private var showList = false
     @State private var newMachine = false
 
     private var summary: String {
-        let total = EquipmentCatalog.all.count
+        let total = EquipmentDirectory.matching().count
         return chosen.count >= total ? "Everything (\(total))" : "\(chosen.count) of \(total)"
     }
 
@@ -260,14 +273,15 @@ struct AddGymSheet: View {
                 Section {
                     DisclosureGroup(isExpanded: $showList) {
                         HStack {
-                            Button("Tick all") { chosen = Set(EquipmentCatalog.all.map(\.id)) }
-                                .disabled(chosen.count >= EquipmentCatalog.all.count)
+                            Button("Tick all") { chosen = Set(EquipmentDirectory.matching().map(\.id)) }
+                                .disabled(chosen.count >= EquipmentDirectory.matching().count)
                             Spacer()
                             Button("Clear all") { chosen.removeAll() }
                                 .disabled(chosen.isEmpty)
                         }
                         .buttonStyle(.borderless)
-                        ForEach(EquipmentCatalog.all) { type in
+                        EquipmentFilterBar(group: $group, query: $query)
+                        ForEach(EquipmentDirectory.matching(query, group: group)) { type in
                             Toggle(type.name, isOn: Binding(
                                 get: { chosen.contains(type.id) },
                                 set: { isOn in
@@ -280,7 +294,7 @@ struct AddGymSheet: View {
                     }
                     .accessibilityIdentifier("newGymEquipment")
                 } footer: {
-                    Text("Every piece is ticked to start. Open the list only if you want to untick what this gym doesn't have. You can change it any time.")
+                    Text("Common equipment is selected to start. Open the list to adjust what this gym has. You can change it any time.")
                 }
             }
             .navigationTitle("New gym")
@@ -305,6 +319,8 @@ struct AddGymSheet: View {
 
 struct AddEquipmentSheet: View {
     let gym: Gym
+    @State private var group: MuscleGroup?
+    @State private var query = ""
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     @State private var newMachine = false
@@ -313,8 +329,11 @@ struct AddEquipmentSheet: View {
         NavigationStack {
             List {
                 Section {
-                    ForEach(EquipmentCatalog.all) { type in
-                        let have = gym.items.filter { $0.typeID == type.id }.count
+                    EquipmentFilterBar(group: $group, query: $query)
+                    let types = EquipmentDirectory.matching(query, group: group, gym: gym.info)
+                    if types.isEmpty { Text("No matches. Try a different name or muscle group.").foregroundStyle(.secondary) }
+                    ForEach(types) { type in
+                        let have = gym.items.filter { $0.info.matches(type.id) }.count
                         Button {
                             if have == 0 {
                                 Store.setHas(type, true, gym: gym, context: context)
@@ -437,6 +456,53 @@ struct EquipmentEditSheet: View {
     }
 }
 
+/// Shared by gym setup, equipment management and the in-workout picker.
+private struct EquipmentFilterBar: View {
+    @Binding var group: MuscleGroup?
+    @Binding var query: String
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Equipment or exercise", text: $query)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .accessibilityIdentifier("equipmentSearch")
+                if !query.isEmpty {
+                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44) }
+                        .buttonStyle(.plain).accessibilityLabel("Clear equipment search")
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 46)
+            .background(Theme.surface2, in: RoundedRectangle(cornerRadius: 13))
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: size > .large ? 2 : 4), spacing: 6) {
+                chip(nil)
+                ForEach(MuscleGroup.allCases, id: \.self) { chip($0) }
+            }
+        }
+    }
+
+    private func chip(_ value: MuscleGroup?) -> some View {
+        let selected = group == value
+        return Button { group = value } label: {
+            Text(value?.title ?? "All")
+                .scaledFont(14, weight: .semibold)
+                .lineLimit(size.isAccessibilitySize ? 2 : 1)
+                .minimumScaleFactor(0.8)
+                .foregroundStyle(selected ? Theme.onVolt : Theme.text)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(selected ? Theme.volt : Theme.surface2, in: RoundedRectangle(cornerRadius: 12))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("equipmentGroup-\(value?.rawValue ?? "all")")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
 /// Tick what this gym has, from inside a workout. Swap and Add use the new list right away.
 struct GymEquipmentSheet: View {
     let gym: Gym
@@ -446,24 +512,38 @@ struct GymEquipmentSheet: View {
     @State private var newMachine = false
     @State private var created: EquipmentType?
     @State private var picking: EquipmentType?
+    @State private var group: MuscleGroup?
+    @State private var onlyHere = false
     @State private var query = ""
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    ForEach(EquipmentCatalog.all.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }) { type in
-                        equipmentRow(type)
-                    }
-                    Button("Add a machine that is not listed") { newMachine = true }
-                        .accessibilityIdentifier("newMachine")
-                } header: {
+                    EquipmentFilterBar(group: $group, query: $query)
+                    Toggle("Only at this gym", isOn: $onlyHere)
+                        .tint(Theme.volt)
+                        .accessibilityIdentifier("equipmentOnlyHere")
+                } footer: {
                     if onUse != nil { Text("Tap a name to use it now. Switches update your gym.") }
+                }
+                let types = EquipmentDirectory.matching(query, group: group, gym: gym.info, onlyHere: onlyHere)
+                Section {
+                    if types.isEmpty {
+                        Text(onlyHere ? "No matches here. Turn off Only at this gym to see more." : "No matches. Try another name or muscle group.")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(types) { type in equipmentRow(type) }
+                    if types.isEmpty {
+                        Button("Add a machine that is not listed") { newMachine = true }
+                    }
+                } header: {
+                    Text("\(group?.title ?? "All equipment") · \(types.count)")
                 } footer: {
                     Text("Turning equipment off keeps its settings and history.")
                 }
             }
-            .searchable(text: $query, prompt: "Find equipment")
+            .scrollDismissesKeyboard(.immediately)
             .navigationTitle("\(gym.name) equipment")
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $newMachine, onDismiss: {
@@ -473,7 +553,7 @@ struct GymEquipmentSheet: View {
                 NewMachineSheet(gym: gym) { if onUse != nil { created = $0 } }
             }
             .sheet(item: $picking) { type in
-                let choices = ExerciseCatalog.all.filter { $0.equipment == type.id }
+                let choices = exercises(for: type)
                 if choices.isEmpty {
                     CreateExerciseSheet(gym: gym, machine: type, onCreate: use)
                 } else {
@@ -491,14 +571,24 @@ struct GymEquipmentSheet: View {
                 }
             }
             .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { newMachine = true } label: { Image(systemName: "plus") }
+                        .accessibilityLabel("Add a machine that is not listed")
+                        .accessibilityIdentifier("newMachine")
+                }
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
     }
 
+    private func exercises(for type: EquipmentType) -> [ExerciseDef] {
+        let options = EquipmentDirectory.exercises(on: type, gym: gym.info)
+        return options.filter { group == nil || $0.muscle.group == group }
+    }
+
     @ViewBuilder
     private func equipmentRow(_ type: EquipmentType) -> some View {
-        let enabled = Binding(get: { gym.items.contains { $0.typeID == type.id } },
+        let enabled = Binding(get: { gym.items.contains { $0.info.matches(type.id) } },
                               set: { Store.setHas(type, $0, gym: gym, context: context) })
         let label = VStack(alignment: .leading, spacing: 2) {
             Text(type.name)
@@ -507,14 +597,17 @@ struct GymEquipmentSheet: View {
         if onUse != nil {
             HStack(spacing: 12) {
                 Button {
-                    let choices = ExerciseCatalog.all.filter { $0.equipment == type.id }
+                    let choices = exercises(for: type)
                     if choices.count == 1, let exercise = choices.first { use(exercise) }
                     else { picking = type }
                 } label: {
                     HStack {
                         label.multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
-                        Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Theme.volt)
+                        Text(enabled.wrappedValue ? "Use" : "Add")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.volt)
+                            .fixedSize()
                     }
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())

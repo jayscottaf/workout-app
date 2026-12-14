@@ -72,7 +72,7 @@ extension Store {
 
         func machine(for def: ExerciseDef) throws -> Equipment? {
             guard def.equipmentType.category == .machine else { return nil }
-            let options = gym.sortedEquipment.filter { $0.typeID == def.equipment }
+            let options = gym.sortedEquipment.filter { $0.info.matches(def.equipment) }
             if let selected = stations[def.equipment] {
                 guard let item = options.first(where: { $0.id == selected }) else { throw WorkoutBackup.Problem.invalid }
                 return item
@@ -322,7 +322,7 @@ private struct ImportPreview: View {
                     ForEach(gyms) { Text($0.name).tag($0.id.uuidString) }
                 }
                 ForEach(machines, id: \.self) { type in
-                    let items = gym.sortedEquipment.filter { $0.typeID == type }
+                    let items = gym.sortedEquipment.filter { $0.info.matches(type) }
                     let label = EquipmentCatalog.type(type)?.name ?? type
                     if items.count > 1 {
                         Picker(label, selection: Binding(get: { stations[type] }, set: { stations[type] = $0 })) {
@@ -349,7 +349,7 @@ private struct ImportPreview: View {
                 } catch { problem = error.localizedDescription }
             }
             .disabled((sample.needsUnit && unit == nil) || machines.contains { type in
-                gym.items.filter { $0.typeID == type }.count > 1 && stations[type] == nil
+                gym.items.filter { $0.info.matches(type) }.count > 1 && stations[type] == nil
             })
         }
     }

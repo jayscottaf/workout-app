@@ -453,7 +453,7 @@ struct LoggingView: View {
     @ViewBuilder
     private func stationMenu(_ entry: ExerciseEntry, history: History) -> some View {
         if let gym, let exercise = entry.exercise, exercise.equipmentType.category == .machine {
-            let options = gym.sortedEquipment.filter { $0.typeID == exercise.equipment }
+            let options = gym.sortedEquipment.filter { $0.info.matches(exercise.equipment) }
             if options.count > 1 && entry.completedSets.isEmpty {
                 Menu {
                     ForEach(options) { machine in
@@ -863,9 +863,7 @@ struct LoggingView: View {
                     .foregroundStyle(Theme.muted)
                     .multilineTextAlignment(.trailing)
             }
-            let layout = dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
-            layout {
+            SetControlsLayout(stack: dynamicTypeSize.isAccessibilitySize) {
                 stepper(value: set.weight <= 0 && entry.exercise?.isAssisted != true ? "BW" : (entry.isBodyweight ? "+" : "") + Fmt.weight(set.weight),
                         unit: entry.exercise?.isAssisted == true ? "\(Units.symbol) help" : set.weight <= 0 ? "body weight" : (entry.isBodyweight ? "\(Units.symbol) held" : Units.symbol),
                         lessLabel: "Lower weight by \(Fmt.weight(entry.increment)) \(Units.spoken)",
@@ -1026,7 +1024,7 @@ struct LoggingView: View {
                         .foregroundStyle(Theme.muted)
                         .lineLimit(1)
                 }
-                .frame(maxWidth: .infinity)
+                .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44)
             }
             CircleIconButton(systemName: "plus", label: moreLabel, fill: Theme.line, repeats: true) {
                 more()
@@ -1344,6 +1342,41 @@ struct RecordBannerView: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+/// Size the two controls using their *actual* numbers and units. Equal halves can
+/// truncate a fractional weight even with two short digits on the reps side.
+struct SetControlsLayout: Layout {
+    let stack: Bool
+    private let gap: CGFloat = 8
+
+    private func frames(width: CGFloat?, subviews: Subviews) -> [CGRect] {
+        guard subviews.count == 2 else { return [] }
+        let ideal = subviews.map { $0.sizeThatFits(.unspecified) }
+        let total = ideal[0].width + gap + ideal[1].width
+        let available = width.flatMap { $0.isFinite ? $0 : nil } ?? total
+        if stack || available < total {
+            let sizes = subviews.map { $0.sizeThatFits(ProposedViewSize(width: available, height: nil)) }
+            return [CGRect(x: 0, y: 0, width: available, height: sizes[0].height),
+                    CGRect(x: 0, y: sizes[0].height + gap, width: available, height: sizes[1].height)]
+        }
+        let first = min(max((available - gap) / 2, ideal[0].width), available - gap - ideal[1].width)
+        let height = max(ideal[0].height, ideal[1].height)
+        return [CGRect(x: 0, y: 0, width: first, height: height),
+                CGRect(x: first + gap, y: 0, width: available - gap - first, height: height)]
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let last = frames(width: proposal.width, subviews: subviews).last else { return .zero }
+        return CGSize(width: last.maxX, height: last.maxY)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, frame) in zip(subviews, frames(width: bounds.width, subviews: subviews)) {
+            view.place(at: CGPoint(x: bounds.minX + frame.midX, y: bounds.minY + frame.midY),
+                       anchor: .center, proposal: ProposedViewSize(frame.size))
+        }
     }
 }
 

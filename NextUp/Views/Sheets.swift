@@ -20,7 +20,7 @@ struct SwapSheet: View {
         let alternative = current?.equipmentAlternative
         let excluded = Set([current?.id, alternative?.id].compactMap { $0 })
         let options = current.map { Planner.swapOptions(for: $0, gym: gym?.info, history: history, excluding: excluded) } ?? []
-        let missing = current.map { Planner.unavailableSwaps(for: $0, gym: gym?.info) }?.filter { $0.id != alternative?.id } ?? []
+        let missing = current.map { Planner.unavailableSwaps(for: $0, gym: gym?.info, history: history) }?.filter { $0.id != alternative?.id } ?? []
 
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -75,7 +75,7 @@ struct SwapSheet: View {
                     let recent = Planner.recentlyUsed(history: history, gym: gym?.info, group: current.muscle.group,
                                                       excluding: excluded, limit: 4)
                     if !recent.isEmpty {
-                        RecentlyUsedSection(recent: recent, gym: gym, current: [], onPick: onPick)
+                        RecentlyUsedSection(recent: recent, gym: gym, current: [], onPick: onPick, history: history)
                     }
                 }
 

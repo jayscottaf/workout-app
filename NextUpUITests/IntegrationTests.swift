@@ -136,9 +136,18 @@ final class IntegrationTests: XCTestCase {
     func testTapEquipmentNameUsesMachineAndSwitchesBack() {
         let app = startWithBench()
         app.buttons["gymButton"].tap()
+        let back = app.buttons["equipmentGroup-back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
         let use = app.buttons["useEquipment-backExtensionMachine"]
         XCTAssertTrue(use.waitForExistence(timeout: 5))
         if !use.isHittable { app.swipeUp() }
+        XCTAssertTrue(app.buttons["useEquipment-backExtension"].exists)
+        XCTAssertFalse(app.buttons["useEquipment-legPress"].exists)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "Back machines"
+        shot.lifetime = .keepAlways
+        add(shot)
         use.tap()
         XCTAssertTrue(app.staticTexts["Back extension machine"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["logSet"].exists)
@@ -182,7 +191,7 @@ final class IntegrationTests: XCTestCase {
         XCTAssertTrue(app.buttons["gymButton"].waitForExistence(timeout: 10))
         app.buttons["gymButton"].tap()
         let newMachine = app.buttons["newMachine"]
-        for _ in 0..<10 where !newMachine.isHittable { app.swipeUp() }
+        XCTAssertTrue(newMachine.waitForExistence(timeout: 5))
         XCTAssertTrue(newMachine.isHittable)
         newMachine.tap()
         let name = app.textFields["machineName"]
@@ -197,6 +206,48 @@ final class IntegrationTests: XCTestCase {
         XCTAssertTrue(app.buttons["logSet"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["North back extension"].exists)
         XCTAssertTrue(app.buttons["machineNotes"].exists)
+    }
+
+    @MainActor
+    func testFindEquipmentByMuscleAvailabilityAndAlias() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demoData"]
+        app.launch()
+        XCTAssertTrue(app.buttons["startWorkout"].waitForExistence(timeout: 30))
+        app.buttons["startWorkout"].tap()
+        XCTAssertTrue(app.buttons["gymButton"].waitForExistence(timeout: 10))
+        app.buttons["gymButton"].tap()
+        let back = app.buttons["equipmentGroup-back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        let field = app.textFields["equipmentSearch"]
+        field.tap()
+        field.typeText("lumbar")
+        let use = app.buttons["useEquipment-backExtensionMachine"]
+        XCTAssertTrue(use.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["useEquipment-backExtension"].exists)
+        let onlyHere = app.switches["equipmentOnlyHere"].firstMatch
+        let thumb = onlyHere.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5))
+        thumb.tap()
+        XCTAssertTrue(use.waitForNonExistence(timeout: 5))
+        thumb.tap()
+        XCTAssertTrue(use.waitForExistence(timeout: 5))
+        use.tap()
+        XCTAssertTrue(app.staticTexts["Back extension machine"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["logSet"].exists)
+        app.buttons["gymButton"].tap()
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        thumb.tap()
+        XCTAssertTrue(use.waitForExistence(timeout: 5))
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "Saved machine in Back"
+        shot.lifetime = .keepAlways
+        add(shot)
+        use.tap()
+        XCTAssertTrue(app.buttons["logSet"].waitForExistence(timeout: 5))
+        let matching = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Back extension machine, exercise'"))
+        XCTAssertEqual(matching.count, 1)
     }
 
     @MainActor

@@ -236,7 +236,7 @@ enum Store {
 
     /// Turn a kind of equipment on or off without changing the identity of any piece.
     static func setHas(_ type: EquipmentType, _ has: Bool, gym: Gym, context: ModelContext) {
-        let matches = gym.allEquipment.filter { $0.typeID == type.id }
+        let matches = gym.allEquipment.filter { $0.info.matches(type.id) }
         if has { matches.forEach { $0.confirmed = true } }
         if has, matches.isEmpty {
             let item = Equipment(typeID: type.id, name: type.name, increment: type.step)
@@ -284,7 +284,7 @@ enum Store {
         context.saveOrReport()
         loadCustom(context)
         if let gym, equipmentID != EquipmentCatalog.bodyweightID, let type = EquipmentCatalog.type(equipmentID),
-           !gym.items.contains(where: { $0.typeID == equipmentID }) {
+           !gym.items.contains(where: { $0.info.matches(equipmentID) }) {
             setHas(type, true, gym: gym, context: context)
         }
         return exercise.def
@@ -522,7 +522,7 @@ enum Store {
         let history = History([workout.record] + previous.map(\.record))
         return workout.sortedEntries.compactMap { entry -> PlannedExercise? in
             guard !entry.completedSets.isEmpty, let exercise = entry.exercise,
-                  !ExerciseCatalog.isRetired(exercise.id), Planner.isAvailable(exercise, gym: gym) else { return nil }
+                  !ExerciseCatalog.isRetired(exercise.id), Planner.isAvailable(exercise, gym: gym, history: history) else { return nil }
             let station = gym?.equipment.first { $0.id == entry.equipmentID }
             let plan = Planner.planExercise(exercise, slotID: entry.slotID, gym: gym, history: history,
                                             rangeOverrides: rangeOverrides, now: workout.endedAt ?? workout.startedAt, station: station)

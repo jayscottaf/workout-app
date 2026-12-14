@@ -8,6 +8,7 @@ struct EditWorkoutSheet: View {
     @AppStorage(Units.key) private var weightUnit = WeightUnit.lb.rawValue
     let workout: Workout
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @State private var editing: UUID?
@@ -87,7 +88,7 @@ struct EditWorkoutSheet: View {
 
     private func editor(_ set: SetEntry, entry: ExerciseEntry) -> some View {
         VStack(spacing: 10) {
-            HStack(spacing: 8) {
+            SetControlsLayout(stack: dynamicTypeSize.isAccessibilitySize) {
                 stepper(value: set.weight <= 0 ? "BW" : Fmt.weight(set.weight), unit: set.weight <= 0 ? "body weight" : Units.symbol,
                         lessLabel: "Lower weight", moreLabel: "Raise weight",
                         less: { set.weight = entry.lighter(set.weight) },
@@ -138,7 +139,7 @@ struct EditWorkoutSheet: View {
                         .foregroundStyle(Theme.muted)
                         .lineLimit(1)
                 }
-                .frame(maxWidth: .infinity)
+                .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44)
             }
             CircleIconButton(systemName: "plus", label: moreLabel, fill: Theme.line, repeats: true) {
                 more()

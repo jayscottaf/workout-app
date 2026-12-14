@@ -47,7 +47,9 @@ struct CreateExerciseSheet: View {
                 Section {
                     Picker("Uses", selection: $equipmentID) {
                         Text(EquipmentCatalog.bodyweight.name).tag(EquipmentCatalog.bodyweightID)
-                        ForEach(EquipmentCatalog.all) { Text($0.name).tag($0.id) }
+                        ForEach(EquipmentDirectory.matching().map { type in
+                            EquipmentCatalog.custom.first { $0.id == equipmentID && $0.catalogID == type.id } ?? type
+                        }) { Text($0.name).tag($0.id) }
                     }
                     .id(machines.count)
                     Button("Add a machine that is not listed") { newMachine = true }

@@ -145,6 +145,26 @@ struct RecoveryChecks: View {
             try check(followUp.lastExtras(dayID: day.id, gymID: gym.id) == [remember ? machine.id : bench.id])
             try check(extra.exerciseID == machine.id && extra.historyKey == stack.historyKey)
         }
+
+        // A Build 25 user could add an unlinked weight stack before this name was built in.
+        let customGym = Store.makeGym(name: "Annex", typeIDs: [], context: context)
+        let saved = Store.createMachine(name: "Back Extension Machine", kind: .stack, increment: 2.5,
+                                        gym: customGym, context: context)
+        defer { Store.loadCustom(target) }
+        guard let savedStation = customGym.items.first else { throw Failure.check(#line) }
+        savedStation.notes = "Seat 5"
+        try check(saved.catalogID == machine.equipment)
+        let matching = EquipmentDirectory.matching("back extension", group: .back, gym: customGym.info, onlyHere: true)
+        try check(matching.map(\.id) == [machine.equipment])
+        try check(Planner.isAvailable(machine, gym: customGym.info))
+        Store.setHas(machine.equipmentType, true, gym: customGym, context: context)
+        try check(customGym.items.count == 1)
+        let onSaved = Planner.planExercise(machine, slotID: nil, gym: customGym.info, history: History([]))
+        try check(onSaved.equipment?.id == savedStation.id && onSaved.increment == 2.5)
+        Store.setHas(machine.equipmentType, false, gym: customGym, context: context)
+        try check(!Planner.isAvailable(machine, gym: customGym.info))
+        Store.setHas(machine.equipmentType, true, gym: customGym, context: context)
+        try check(customGym.items.count == 1 && customGym.items.first?.id == savedStation.id && savedStation.notes == "Seat 5")
     }
 }
 #endif

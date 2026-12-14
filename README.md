@@ -29,7 +29,9 @@ Apple Intelligence can reword the recap. The planner always supplies the next ta
 | Beat last time | Every set shows what you did last time and the number that beats it. |
 | Gyms | Each gym has its own equipment list. Machines keep a separate history per station. Free weights and body weight share history across gyms. Removed equipment can be restored. |
 | Swap | Choose a substitute for today or keep it as the default for that slot at this gym. A Watch swap applies to today. |
-| Changing equipment | On Back extension, tap Swap → Back extension machine to use the seated weight stack. Logged bench sets stay with the bench. Choose Just today to keep the original exercise for next time, or Always here to remember the change at this gym. During a workout, tap the gym name and then an equipment name to use it. The switch beside it changes availability. |
+| Finding equipment | Tap the gym name during a workout. Choose a muscle group or search for a station, nickname or exercise. For example, Back shows both back extension options. Search for “lumbar” to find the seated machine. Turn on Only at this gym to see your saved equipment. |
+| Using equipment | Tap Add or Use beside a name to train on it now. The switch changes what the gym has. The + button lets you create a machine if the catalog is missing one. |
+| Changing equipment | On Back extension, tap Swap → Back extension machine to use the seated weight stack. Logged bench sets stay with the bench. Choose Just today to keep the original exercise for next time, or Always here to remember the change at this gym. |
 | During a workout | "Later" moves an exercise to the end when its machine is busy. Add any exercise (abs included), choose 2.5, 5 or 10 lb weight steps, and tick the gym's equipment on or off, without leaving the workout. Later, steps and Add also work on the Watch. |
 | Your own exercises and machines | Not on the list? "Create your own" under Add an exercise makes a new exercise (name, muscle, what it uses, rep range), and "Add a machine that is not listed" makes a new machine. Both then work like built-in ones: suggestions, records, swaps, per-gym equipment and the Watch. Manage them in Settings. |
 | 20-minute version | Use a shorter plan with two sets per move. Logged weights still guide the next visit. The full plan keeps its routine set counts and extras. |
@@ -44,7 +46,7 @@ Apple Intelligence can reword the recap. The planner always supplies the next ta
 | Supersets | In a workout, the top menu → Superset with… pairs two exercises; logging a set jumps to the other one, and rest starts after each round. |
 | Machine settings | Name each station and save its notes, stack start and increment. Choose one before the first set to make it the preferred machine here. The Watch also shows setup notes. |
 | How it felt | Press and hold a logged set to mark it easy, hard or failed. All easy at the top of the range jumps two steps; a failed set holds the weight. Optional. |
-| Larger Text | The logging screen puts the active set first for larger text and stacks the two controls at accessibility sizes. |
+| Larger Text | The logging screen puts the active set first for larger text. Logging and editing give weight and reps separate rows when needed so a weight like 127.5 stays readable. |
 | iCloud | Workouts, gyms and exercises sync through your private iCloud when it is on for the app. Routine and settings stay on the phone. |
 | Privacy | Review the share text before choosing a recipient. Previous sets and the next plan are opt-in. The app and website policies are in docs/privacy.md and site/privacy.html. |
 

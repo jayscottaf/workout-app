@@ -68,15 +68,30 @@ enum Planner {
 
     // MARK: availability
 
-    static func isAvailable(_ exercise: ExerciseDef, gym: GymInfo?) -> Bool {
+    static func isAvailable(_ exercise: ExerciseDef, gym: GymInfo?, history: History? = nil) -> Bool {
         guard let gym else { return true }
-        return exercise.equipment == EquipmentCatalog.bodyweightID || gym.typeIDs.contains(exercise.equipment)
+        if exercise.equipment == EquipmentCatalog.bodyweightID || gym.equipment.contains(where: { $0.matches(exercise.equipment) }) {
+            return true
+        }
+        guard let history else { return false }
+        return !previousStations(for: exercise, gym: gym, history: history).isEmpty
+    }
+
+    /// Keep an established exercise on its original station if a gym has not yet
+    /// added the new, more specific type. A general station alone is insufficient.
+    private static func previousStations(for exercise: ExerciseDef, gym: GymInfo, history: History) -> [EquipmentInfo] {
+        guard let previous = EquipmentCatalog.previousStation[exercise.equipment] else { return [] }
+        return gym.equipment.filter { item in
+            item.typeID == previous &&
+                !history.sessions(for: HistoryKey.make(exerciseID: exercise.id, equipment: item)).isEmpty
+        }
     }
 
     /// Which piece of equipment at this gym the exercise would use (prefers one you already have history on).
     static func equipment(for exercise: ExerciseDef, gym: GymInfo?, history: History) -> EquipmentInfo? {
         guard let gym else { return nil }
-        let matches = gym.equipment.filter { $0.typeID == exercise.equipment }
+        let current = gym.equipment.filter { $0.matches(exercise.equipment) }
+        let matches = current.isEmpty ? previousStations(for: exercise, gym: gym, history: history) : current
         guard matches.count > 1, exercise.equipmentType.category == .machine else { return matches.first }
         if let preferred = matches.first(where: \.preferred) { return preferred }
         // Never depend on storage order. Prefer the most recently used physical station.
@@ -107,7 +122,7 @@ enum Planner {
         // Extras you added and did last time on this day at this gym come back, after the routine's exercises.
         if !quick {
             for id in history.lastExtras(dayID: day.id, gymID: gym?.id) where !result.contains(where: { $0.exercise.id == id }) {
-                guard !ExerciseCatalog.isRetired(id), let exercise = ExerciseCatalog.exercise(id), isAvailable(exercise, gym: gym) else { continue }
+                guard !ExerciseCatalog.isRetired(id), let exercise = ExerciseCatalog.exercise(id), isAvailable(exercise, gym: gym, history: history) else { continue }
                 var planned = planExercise(exercise, slotID: nil, gym: gym, history: history,
                                            rangeOverrides: rangeOverrides, quick: quick, now: now)
                 planned.isExtra = true
@@ -139,11 +154,11 @@ enum Planner {
     /// Slot choice: what you last did for this slot at this gym, else the default, else the closest thing this gym has.
     static func choose(defaultID: String, slotID: String, gym: GymInfo?, history: History, excluding: Set<String>) -> ExerciseDef? {
         if let lastID = history.lastExercise(slotID: slotID, gymID: gym?.id), !excluding.contains(lastID), !ExerciseCatalog.isRetired(lastID),
-           let last = ExerciseCatalog.exercise(lastID), isAvailable(last, gym: gym) {
+           let last = ExerciseCatalog.exercise(lastID), isAvailable(last, gym: gym, history: history) {
             return last
         }
         guard let standard = ExerciseCatalog.exercise(defaultID) else { return nil }
-        if isAvailable(standard, gym: gym), !excluding.contains(standard.id), !ExerciseCatalog.isRetired(standard.id) { return standard }
+        if isAvailable(standard, gym: gym, history: history), !excluding.contains(standard.id), !ExerciseCatalog.isRetired(standard.id) { return standard }
         return swapOptions(for: standard, gym: gym, history: history, excluding: excluding).first?.exercise
     }
 
@@ -174,7 +189,7 @@ enum Planner {
     /// Equivalent exercises for the same muscle using what this gym has, best first.
     static func swapOptions(for exercise: ExerciseDef, gym: GymInfo?, history: History, excluding: Set<String> = []) -> [SwapOption] {
         let scored: [(Int, SwapOption)] = ExerciseCatalog.all.compactMap { candidate in
-            guard candidate.id != exercise.id, !excluding.contains(candidate.id), isAvailable(candidate, gym: gym) else { return nil }
+            guard candidate.id != exercise.id, !excluding.contains(candidate.id), isAvailable(candidate, gym: gym, history: history) else { return nil }
             let samePattern = candidate.pattern == exercise.pattern
             let sameMuscle = candidate.muscle == exercise.muscle
             guard samePattern || sameMuscle else { return nil }
@@ -214,7 +229,7 @@ enum Planner {
             let atThisGym = gym == nil || workout.gymID == gym?.id
             for entry in workout.entries where !entry.sets.isEmpty && !excluding.contains(entry.exerciseID) {
                 guard let exercise = ExerciseCatalog.exercise(entry.exerciseID), !ExerciseCatalog.isRetired(exercise.id),
-                      group == nil || exercise.muscle.group == group, isAvailable(exercise, gym: gym) else { continue }
+                      group == nil || exercise.muscle.group == group, isAvailable(exercise, gym: gym, history: history) else { continue }
                 if atThisGym, exercise.equipmentType.category == .machine, let gym,
                    let station = equipment(for: exercise, gym: gym, history: history),
                    entry.historyKey.contains("@"),
@@ -234,11 +249,11 @@ enum Planner {
     }
 
     /// Equivalent exercises this gym cannot do (shown greyed out).
-    static func unavailableSwaps(for exercise: ExerciseDef, gym: GymInfo?) -> [ExerciseDef] {
+    static func unavailableSwaps(for exercise: ExerciseDef, gym: GymInfo?, history: History? = nil) -> [ExerciseDef] {
         guard gym != nil else { return [] }
         // Everyday exercises first; a handful is enough to say what else would work.
         let all = ExerciseCatalog.all.filter {
-            $0.id != exercise.id && ($0.pattern == exercise.pattern) && !isAvailable($0, gym: gym)
+            $0.id != exercise.id && ($0.pattern == exercise.pattern) && !isAvailable($0, gym: gym, history: history)
         }
         return Array((all.filter { !ExerciseCatalog.moreIDs.contains($0.id) } + all.filter { ExerciseCatalog.moreIDs.contains($0.id) }).prefix(6))
     }

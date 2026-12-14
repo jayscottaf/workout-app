@@ -87,7 +87,7 @@ final class ProgressionTests: XCTestCase {
     func testLayoffStartsAboutTenPercentLighter() {
         let s = suggest([session(16, 120, [10, 10, 9])])
         XCTAssertEqual(s.kind, .layoff)
-        XCTAssertEqual(s.targets.map(\.weight), [105, 105, 105]) // 108 rounded down to a real 5 lb step
+        XCTAssertEqual(s.targets.map(\.weight), [110, 110, 110]) // 108 rounded to the nearest real 5 lb step
         XCTAssertTrue(s.explanation.contains("16 days"))
     }
 
@@ -103,6 +103,17 @@ final class ProgressionTests: XCTestCase {
         XCTAssertEqual(Progression.reduced(20, factor: 0.9, increment: 5), 15)
         XCTAssertEqual(Progression.reduced(5, factor: 0.9, increment: 5), 5)
         XCTAssertEqual(Progression.reduced(100, factor: 0.9, increment: 10), 90)
+    }
+
+    func testLayoffCutRoundsToNearestStepNotDown() {
+        // 130 × 0.9 = 117: nearest 10 lb step is 120 (rounding down gave 110, a 15% cut).
+        XCTAssertEqual(Progression.reduced(130, factor: 0.9, increment: 10), 120)
+        XCTAssertEqual(Progression.reduced(140, factor: 0.9, increment: 10), 130)
+    }
+
+    func testHintFollowsTheWeightOnScreen() {
+        let heavier = SetTarget(weight: 150, reps: 10, lastWeight: 140, lastReps: 11)
+        XCTAssertEqual(heavier.beatText, "Up from 140 × 11 · aim for 10 or more")
     }
 
     func testBodyweightProgressesByRepsOnly() {
@@ -233,6 +244,36 @@ final class PlannerTests: XCTestCase {
         XCTAssertEqual(atHarbor.first?.exercise.id, "lat_pulldown")
     }
 
+    func testAnExtraYouDidComesBackOnThatDayAtThatGym() {
+        var extra = entry("chest_supported_row", 30, [12, 12])
+        extra.isExtra = true
+        let h = History([workout(3, .backBiceps, gym: ironWorks.id, [entry("lat_pulldown", slot: "backBiceps.0", 100, [10]), extra])])
+        let again = Planner.plan(day: .backBiceps, includeAbs: false, quick: false, gym: ironWorks, history: h, now: now)
+        XCTAssertEqual(again.last?.exercise.id, "chest_supported_row")
+        XCTAssertEqual(again.last?.isExtra, true)
+        XCTAssertNil(again.last?.slotID)
+        XCTAssertEqual(again.filter { $0.exercise.id == "chest_supported_row" }.count, 1)
+        let otherGym = Planner.plan(day: .backBiceps, includeAbs: false, quick: false, gym: harbor, history: h, now: now)
+        XCTAssertFalse(otherGym.contains { $0.isExtra })
+        let otherDay = Planner.plan(day: .chestTriceps, includeAbs: false, quick: false, gym: ironWorks, history: h, now: now)
+        XCTAssertFalse(otherDay.contains { $0.isExtra })
+        let quick = Planner.plan(day: .backBiceps, includeAbs: false, quick: true, gym: ironWorks, history: h, now: now)
+        XCTAssertFalse(quick.contains { $0.isExtra })
+    }
+
+    func testAnExtraYouSkipOrRemoveStopsComingBack() {
+        var extra = entry("chest_supported_row", 30, [12])
+        extra.isExtra = true
+        var skipped = entry("chest_supported_row", 30, [])
+        skipped.isExtra = true
+        let h = History([
+            workout(10, .backBiceps, gym: ironWorks.id, [entry("lat_pulldown", slot: "backBiceps.0", 100, [10]), extra]),
+            workout(3, .backBiceps, gym: ironWorks.id, [entry("lat_pulldown", slot: "backBiceps.0", 100, [10]), skipped]),
+        ])
+        let next = Planner.plan(day: .backBiceps, includeAbs: false, quick: false, gym: ironWorks, history: h, now: now)
+        XCTAssertFalse(next.contains { $0.isExtra })
+    }
+
     func testIdeasPointAtMusclesNotTrainedRecently() {
         let h = History([
             workout(9, .backBiceps, [entry("face_pull", 30, [12]), entry("lat_pulldown", 100, [10])]),
@@ -299,6 +340,24 @@ final class StatsTests: XCTestCase {
 
         let broken = Streak.status(dates: [ago(1), ago(15), ago(16), ago(17)], goal: 3, now: now, calendar: calendar)
         XCTAssertEqual(broken.streak, 0, "a missed week resets the streak")
+    }
+
+    func testCardioCountsTowardTheWeek() {
+        // Two lifts this week plus a run; two walks on the same day count once.
+        let status = Streak.status(dates: [ago(1), ago(3)], cardioDates: [ago(2), ago(2).addingTimeInterval(-3600)],
+                                   goal: 3, now: now, calendar: calendar)
+        XCTAssertEqual(status.thisWeek, 3)
+        XCTAssertEqual(status.lifts, 2)
+        XCTAssertEqual(status.cardio, 1)
+        XCTAssertTrue(status.goalReached)
+        XCTAssertEqual(WeekText.breakdown(lifts: status.lifts, cardio: status.cardio), "2 lifts + 1 cardio")
+        XCTAssertEqual(WeekText.breakdown(lifts: 1, cardio: 0), "1 lift")
+
+        // Cardio keeps an earlier week in the streak.
+        let kept = Streak.status(dates: [ago(1), ago(8), ago(9)], cardioDates: [ago(10)], goal: 3, now: now, calendar: calendar)
+        XCTAssertEqual(kept.streak, 1)
+        let without = Streak.status(dates: [ago(1), ago(8), ago(9)], goal: 3, now: now, calendar: calendar)
+        XCTAssertEqual(without.streak, 0)
     }
 
     func testWeeklySetsPerMuscleGroup() {
@@ -414,5 +473,405 @@ final class RecordRecountTests: XCTestCase {
         let after = Stats.recordKinds([[input("bench", [(100, 8)])], [input("bench", [(110, 8)])]])
         XCTAssertEqual(before[1][0], [nil])
         XCTAssertEqual(after[1][0], [.weight])
+    }
+}
+
+final class TypedWeightTests: XCTestCase {
+
+    func testWholeAndDecimalWeights() {
+        XCTAssertEqual(Fmt.parseWeight("225"), 225)
+        XCTAssertEqual(Fmt.parseWeight("122.5"), 122.5)
+        XCTAssertEqual(Fmt.parseWeight(" 135 "), 135)
+    }
+
+    func testCommaDecimalAndUnits() {
+        XCTAssertEqual(Fmt.parseWeight("122,5"), 122.5)
+        XCTAssertEqual(Fmt.parseWeight("225 lb"), 225)
+        XCTAssertEqual(Fmt.parseWeight("45lbs"), 45)
+    }
+
+    func testZeroMeansBodyWeight() {
+        XCTAssertEqual(Fmt.parseWeight("0"), 0)
+    }
+
+    func testRoundsToOneDecimal() {
+        XCTAssertEqual(Fmt.parseWeight("47.34"), 47.3)
+    }
+
+    func testRejectsNonsense() {
+        XCTAssertNil(Fmt.parseWeight(""))
+        XCTAssertNil(Fmt.parseWeight("."))
+        XCTAssertNil(Fmt.parseWeight("abc"))
+        XCTAssertNil(Fmt.parseWeight("-10"))
+        XCTAssertNil(Fmt.parseWeight("1.2.3"))
+        XCTAssertNil(Fmt.parseWeight("5000"))
+    }
+}
+
+final class ExportTests: XCTestCase {
+    private let utc = TimeZone(identifier: "UTC")!
+
+    private func set(_ minutes: Double, _ exercise: String = "Bench press", n: Int = 1, weight: Double = 135, reps: Int = 8,
+                     pr: PRKind? = nil) -> ExportSet {
+        ExportSet(date: now.addingTimeInterval(minutes * 60), workout: "Chest & triceps", gym: "Home", exercise: exercise,
+                  muscle: "Chest", compound: true, equipment: "Barbell", setNumber: n, weight: weight, reps: reps, pr: pr)
+    }
+
+    func testHeaderAndOneRowPerSet() {
+        let lines = Export.csv([set(0), set(2, n: 2, reps: 7)], timeZone: utc).components(separatedBy: "\r\n")
+        XCTAssertEqual(lines[0], "Date,Workout,Gym,Exercise,Muscle,Compound,Equipment,Set,Weight (lb),Reps,Volume (lb),Personal record")
+        XCTAssertEqual(lines.count, 4) // header, two sets, final empty line
+        XCTAssertTrue(lines[1].hasSuffix(",Chest & triceps,Home,Bench press,Chest,Yes,Barbell,1,135,8,1080,"))
+        XCTAssertTrue(lines[2].contains(",2,135,7,945,"))
+    }
+
+    func testOldestFirstAndBodyWeight() {
+        let csv = Export.csv([set(60, "Dips", weight: 0, reps: 12, pr: .reps), set(0)], timeZone: utc)
+        let lines = csv.components(separatedBy: "\r\n")
+        XCTAssertTrue(lines[1].contains("Bench press"))
+        XCTAssertTrue(lines[2].hasSuffix(",Dips,Chest,Yes,Barbell,1,Body weight,12,0,Most reps"))
+    }
+
+    func testQuotingAndFormulaSafety() {
+        XCTAssertEqual(Export.field("Plain"), "Plain")
+        XCTAssertEqual(Export.field("Row, cable"), "\"Row, cable\"")
+        XCTAssertEqual(Export.field("6\" grip"), "\"6\"\" grip\"")
+        XCTAssertEqual(Export.field("=SUM(A1)"), "'=SUM(A1)")
+    }
+
+    func testFileName() {
+        XCTAssertTrue(Export.fileName(on: now, timeZone: utc).hasPrefix("Next Up workouts 20"))
+        XCTAssertTrue(Export.fileName(on: now, timeZone: utc).hasSuffix(".csv"))
+    }
+}
+
+final class UnitsTests: XCTestCase {
+    override func tearDown() {
+        UserDefaults.standard.removeObject(forKey: Units.key)
+        super.tearDown()
+    }
+
+    func testPoundsByDefault() {
+        XCTAssertEqual(Units.current, .lb)
+        XCTAssertEqual(Fmt.lb(135), "135 lb")
+        XCTAssertEqual(Units.stepChoices(), [2.5, 5, 10])
+    }
+
+    func testKilogramsShowWithoutChangingSavedPounds() {
+        Units.current = .kg
+        XCTAssertEqual(Fmt.lb(100 * Units.lbPerKg), "100 kg")
+        XCTAssertEqual(Fmt.lb(Units.step(2.5)), "1.25 kg")
+        XCTAssertEqual(Fmt.weight(135), "61.2")
+    }
+
+    func testTypedKilogramsAreSavedAsPounds() {
+        Units.current = .kg
+        XCTAssertEqual(Fmt.parseWeight("100")!, 100 * Units.lbPerKg, accuracy: 0.0001)
+        XCTAssertEqual(Fmt.parseWeight("225 lb"), 225)
+        XCTAssertNil(Fmt.parseWeight("1000"))
+        Units.current = .lb
+        XCTAssertEqual(Fmt.parseWeight("50 kg")!, 50 * Units.lbPerKg, accuracy: 0.0001)
+    }
+
+    func testStepsMoveBetweenGrids() {
+        XCTAssertEqual(Units.convertStep(5, from: .lb, to: .kg), Units.step(5, in: .kg))
+        XCTAssertEqual(Units.convertStep(Units.step(5, in: .kg), from: .kg, to: .lb), 5)
+        XCTAssertEqual(Units.convertStep(Units.step(2.5, in: .kg), from: .kg, to: .lb), 2.5)
+    }
+
+    func testKilogramPlatesOnA20KgBar() {
+        Units.current = .kg
+        XCTAssertEqual(Plates.text(total: 100 * Units.lbPerKg, bar: Plates.barWeight), "Each side: 25 + 15")
+        XCTAssertEqual(Plates.text(total: 20 * Units.lbPerKg, bar: Plates.barWeight), "Just the bar")
+        XCTAssertEqual(Plates.text(total: 62.5 * Units.lbPerKg, bar: Plates.barWeight), "Each side: 20 + 1.25")
+    }
+
+    func testExportUsesTheChosenUnit() {
+        let set = ExportSet(date: Date(timeIntervalSince1970: 0), workout: "W", gym: "G", exercise: "Squat", muscle: "Quads",
+                            compound: true, equipment: "Barbell", setNumber: 1, weight: 100 * Units.lbPerKg, reps: 5, pr: nil)
+        let csv = Export.csv([set], unit: .kg, timeZone: TimeZone(identifier: "UTC")!)
+        XCTAssertTrue(csv.contains("Weight (kg)"))
+        XCTAssertTrue(csv.contains(",1,100,5,500,"))
+    }
+}
+
+final class EffortTests: XCTestCase {
+    private func top(_ efforts: [Effort?]) -> Session {
+        Session(date: ago(3), sets: efforts.map { SetRecord(weight: 120, reps: 12, effort: $0) })
+    }
+
+    func testAFailedSetHoldsTheWeightEvenAtTheTopOfTheRange() {
+        let s = suggest([top([nil, nil, .failed])])
+        XCTAssertEqual(s.kind, .hold)
+        XCTAssertEqual(s.targets.map(\.weight), [120, 120, 120])
+        XCTAssertTrue(s.explanation.contains("failed"))
+    }
+
+    func testAllEasyJumpsTwoSteps() {
+        let s = suggest([top([.easy, .easy, .easy])])
+        XCTAssertEqual(s.kind, .increase)
+        XCTAssertEqual(s.targets.map(\.weight), [130, 130, 130])
+    }
+
+    func testSomeEasyIsStillOneStep() {
+        XCTAssertEqual(suggest([top([.easy, nil, .hard])]).targets.map(\.weight), [125, 125, 125])
+    }
+}
+
+final class ImportTests: XCTestCase {
+    private let utc = TimeZone(identifier: "UTC")!
+
+    func testReadsAStrongExport() throws {
+        let csv = """
+        Date,Workout Name,Duration,Exercise Name,Set Order,Weight,Reps,Distance,Seconds,Notes,Workout Notes,RPE
+        2026-11-20 18:00:00,"Chest, tris",1h 5m,Bench Press (Barbell),1,135,10,0,0,,,
+        2026-11-20 18:00:00,"Chest, tris",1h 5m,Bench Press (Barbell),W,45,10,0,0,,,
+        2026-11-20 18:00:00,"Chest, tris",1h 5m,Bench Press (Barbell),2,135,8,0,0,,,
+        2026-11-20 18:00:00,"Chest, tris",1h 5m,Triceps Pushdown (Cable - Straight Bar),1,50,12,0,0,,,
+        2026-11-20 18:00:00,"Chest, tris",1h 5m,Rest Timer,Rest Timer,0,0,0,90,,,
+        2026-11-18 07:30:00,Legs,45m,Leg Press,1,200,12,0,0,,,
+
+        """
+        let (source, workouts) = try Import.read(csv, unit: .lb, timeZone: utc)
+        XCTAssertEqual(source, .strong)
+        XCTAssertEqual(workouts.map(\.title), ["Legs", "Chest, tris"])
+        let chest = workouts[1]
+        XCTAssertEqual(chest.exercises.map(\.name), ["Bench Press (Barbell)", "Triceps Pushdown (Cable - Straight Bar)"])
+        XCTAssertEqual(chest.exercises[0].sets, [ImportedSet(weight: 135, reps: 10), ImportedSet(weight: 135, reps: 8)])
+        XCTAssertEqual(chest.end.timeIntervalSince(chest.start), 65 * 60)
+    }
+
+    func testStrongInKilogramsIsSavedInPounds() throws {
+        let csv = "Date,Workout Name,Duration,Exercise Name,Set Order,Weight,Reps\n2026-11-20 18:00:00,A,30m,Squat (Barbell),1,100,5\n"
+        let (_, workouts) = try Import.read(csv, unit: .kg, timeZone: utc)
+        XCTAssertEqual(workouts[0].exercises[0].sets[0].weight, 220.5)
+    }
+
+    func testReadsAHevyExportAndSkipsWarmUps() throws {
+        let csv = """
+        "title","start_time","end_time","description","exercise_title","superset_id","exercise_notes","set_index","set_type","weight_kg","reps","distance_km","duration_seconds","rpe"
+        "Pull","20 Nov 2026, 18:00","20 Nov 2026, 19:10","","Lat Pulldown (Cable)","","","0","warmup","20","10","","",""
+        "Pull","20 Nov 2026, 18:00","20 Nov 2026, 19:10","","Lat Pulldown (Cable)","","","1","normal","50","10","","",""
+        "Pull","20 Nov 2026, 18:00","20 Nov 2026, 19:10","","Plank","","","0","normal","","","","60",""
+        """
+        let (source, workouts) = try Import.read(csv, unit: .lb, timeZone: utc)
+        XCTAssertEqual(source, .hevy)
+        XCTAssertEqual(workouts.count, 1)
+        XCTAssertEqual(workouts[0].exercises.count, 1)
+        XCTAssertEqual(workouts[0].exercises[0].sets, [ImportedSet(weight: 110.2, reps: 10)])
+        XCTAssertEqual(workouts[0].end.timeIntervalSince(workouts[0].start), 70 * 60)
+    }
+
+    func testSemicolonFiles() throws {
+        let csv = "Date;Workout Name;Duration;Exercise Name;Set Order;Weight;Reps\n2026-11-20 18:00:00;A;30m;Leg Press;1;100,5;5\n"
+        let (_, workouts) = try Import.read(csv, unit: .lb, timeZone: utc)
+        XCTAssertEqual(workouts[0].exercises[0].sets[0].weight, 100.5)
+    }
+
+    func testOtherFilesAreRefused() {
+        XCTAssertThrowsError(try Import.read("Name,Age\nA,3\n", unit: .lb)) { XCTAssertEqual($0 as? Import.Problem, .unknownFormat) }
+    }
+
+    func testNamesMatchBuiltInExercises() {
+        let expected = [
+            "Bench Press (Barbell)": "bb_bench", "Bench Press (Dumbbell)": "db_bench",
+            "Incline Bench Press (Dumbbell)": "incline_db_press", "Lat Pulldown (Cable)": "lat_pulldown",
+            "Bicep Curl (Dumbbell)": "db_curl", "Hammer Curl (Dumbbell)": "hammer_curl",
+            "Seated Row (Cable)": "cable_row", "Triceps Pushdown (Cable - Straight Bar)": "pushdown",
+            "Chest Press (Machine)": "machine_chest_press", "Shoulder Press (Dumbbell)": "db_ohp",
+            "Lateral Raise (Dumbbell)": "lateral_raise", "Squat (Barbell)": "bb_squat", "Leg Press": "leg_press",
+            "Leg Extension (Machine)": "leg_ext", "Romanian Deadlift (Dumbbell)": "db_rdl", "Pull Up": "pullup",
+            "Face Pull (Cable)": "face_pull", "Crunch": "crunch",
+        ]
+        for (name, id) in expected { XCTAssertEqual(Import.match(name), .builtIn(id), name) }
+    }
+
+    func testUnknownNamesBecomeYourOwnExercise() {
+        XCTAssertEqual(Import.match("Jefferson Squat (Barbell)"), .custom(name: "Barbell jefferson squat", muscle: .quads, equipmentID: "barbell"))
+        XCTAssertEqual(Import.match("Hip Thrust (Barbell)"), .builtIn("bb_hip_thrust"))
+    }
+}
+
+final class LibraryTests: XCTestCase {
+    private func first(_ query: String) -> String? { ExerciseSearch.matches(query, in: ExerciseCatalog.all).first?.id }
+    private func found(_ query: String) -> [String] { ExerciseSearch.matches(query, in: ExerciseCatalog.all).map(\.id) }
+
+    func testAboutFourHundredExercisesWithUniqueIdsAndNames() {
+        let all = ExerciseCatalog.builtIn
+        XCTAssertGreaterThan(all.count, 370)
+        XCTAssertEqual(Set(all.map(\.id)).count, all.count)
+        XCTAssertEqual(Set(all.map { $0.name.lowercased() }).count, all.count)
+    }
+
+    func testTheEverydaySetComesFirstAndIsUnchanged() {
+        // The 71 exercises the app had before the library grew.
+        XCTAssertEqual(ExerciseCatalog.builtIn.prefix(ExerciseCatalog.core.count).map(\.id), ExerciseCatalog.core.map(\.id))
+        XCTAssertEqual(ExerciseCatalog.core.count, 71)
+        XCTAssertTrue(ExerciseCatalog.core.allSatisfy { !ExerciseCatalog.moreIDs.contains($0.id) })
+    }
+
+    func testEveryExerciseUsesKnownEquipmentAndASensibleRange() {
+        for exercise in ExerciseCatalog.builtIn {
+            XCTAssertNotNil(EquipmentCatalog.type(exercise.equipment), exercise.id)
+            XCTAssertLessThan(exercise.repLow, exercise.repHigh, exercise.id)
+            XCTAssertNotNil(Overlap.movementName(exercise.pattern), exercise.id)
+        }
+    }
+
+    func testSearchForgivesTyposAndSpacing() {
+        XCTAssertTrue(found("dumbell").contains("db_bench"))
+        XCTAssertTrue(found("dumbell curl").contains("db_curl"))
+        XCTAssertEqual(first("lat pull down"), "lat_pulldown")
+        XCTAssertEqual(first("pulldown"), "lat_pulldown")
+        XCTAssertTrue(found("tricep pushdwn").contains("pushdown"))
+        XCTAssertTrue(found("romainian deadlift").contains("db_rdl"))
+        XCTAssertTrue(found("legpress").contains("leg_press"))
+    }
+
+    func testSearchUnderstandsShorthand() {
+        XCTAssertTrue(found("db press").contains("db_bench"))
+        XCTAssertTrue(found("ohp").contains("bb_ohp"))
+        XCTAssertTrue(found("rdl").contains("bb_rdl"))
+        XCTAssertTrue(found("bb row").contains("bb_row"))
+    }
+
+    func testSearchFindsLyingLegCurlByOtherNames() {
+        XCTAssertEqual(first("lying leg curl"), "lying_leg_curl")
+        XCTAssertEqual(first("laying leg curl"), "lying_leg_curl")
+        XCTAssertEqual(first("prone leg curl"), "lying_leg_curl")
+        XCTAssertEqual(first("seated leg curl"), "seated_leg_curl")
+    }
+
+    func testPlanksAreTimedHoldsAndEasyToFind() {
+        XCTAssertEqual(first("plank"), "plank")
+        XCTAssertEqual(first("front plank"), "plank")
+        XCTAssertEqual(first("forearm plank"), "plank")
+        XCTAssertEqual(first("rkc"), "rkc_plank")
+        XCTAssertEqual(first("rkc plank"), "rkc_plank")
+        XCTAssertTrue(ExerciseCatalog.exercise("plank")!.isTimed)
+        XCTAssertTrue(ExerciseCatalog.exercise("rkc_plank")!.isTimed)
+        XCTAssertFalse(ExerciseCatalog.exercise("side_plank_dip")!.isTimed)
+        XCTAssertEqual(ExerciseCatalog.exercise("rkc_plank")!.muscle.group, .abs)
+        XCTAssertEqual(SetCount.amount(weight: 0, count: 45, timed: true), "45 sec")
+    }
+
+    func testTimedHoldsGrowFiveSecondsAtATime() {
+        let s = Progression.suggest(sessions: [session(3, 0, [30, 30, 30])], range: 30...60, increment: 5,
+                                    starterWeight: 0, bodyweight: true, timed: true, now: now)
+        XCTAssertEqual(s.targets.map(\.reps), [35, 35, 35])
+        XCTAssertTrue(s.explanation.contains("5 seconds"))
+    }
+
+    func testSearchByMuscleOrEquipmentAndNothingForNonsense() {
+        XCTAssertTrue(found("hamstrings").contains("leg_curl"))
+        XCTAssertTrue(found("kettlebell").contains("kb_swing"))
+        XCTAssertTrue(found("qqqzzz").isEmpty)
+        XCTAssertTrue(found("   ").isEmpty)
+    }
+
+    func testTypoDistance() {
+        XCTAssertEqual(ExerciseSearch.distance("dumbell", "dumbbell"), 1)
+        XCTAssertEqual(ExerciseSearch.distance("cruhc", "crunch"), 2)
+        XCTAssertEqual(ExerciseSearch.distance("rwo", "row"), 1)
+    }
+
+    func testNewExercisesHaveTipsAndTheEverydayOnesKeepTheirOwn() {
+        XCTAssertEqual(FormTips.tips(for: "db_bench").first, "Shoulder blades pinned back and down")
+        XCTAssertFalse(FormTips.tips(for: "bb_hip_thrust").isEmpty)
+        XCTAssertTrue(FormTips.tips(for: "kb_swing").first?.contains("Hike") ?? false)
+    }
+
+    func testSwapsStillPreferTheEverydayExercises() {
+        let gym = GymInfo(id: UUID(), name: "G", equipment: [EquipmentInfo(id: UUID(), typeID: "dumbbells", name: "Dumbbells", increment: 5),
+                                                              EquipmentInfo(id: UUID(), typeID: "barbell", name: "Barbell", increment: 5)])
+        let options = Planner.swapOptions(for: ExerciseCatalog.exercise("db_bench")!, gym: gym, history: History([]))
+        XCTAssertEqual(options.first?.exercise.id, "bb_bench")
+    }
+}
+
+final class RecentlyUsedTests: XCTestCase {
+    private let homeID = UUID(), awayID = UUID()
+
+    private func gym(_ id: UUID, _ types: [String]) -> GymInfo {
+        GymInfo(id: id, name: "Gym", equipment: types.map { EquipmentInfo(id: UUID(), typeID: $0, name: $0, increment: 5) })
+    }
+
+    func testThisGymFirstThenOtherGymsWithLastSet() {
+        let history = History([
+            workout(1, nil, gym: homeID, [entry("ab_machine", 70, [12]), entry("cable_crunch", 50, [15, 14])]),
+            workout(3, nil, gym: awayID, [entry("crunch", 0, [20]), entry("cable_crunch", 40, [15])]),
+            workout(5, nil, gym: homeID, [entry("bb_bench", 185, [8])]),
+        ])
+        let home = gym(homeID, ["abMachine", "cable", "barbell"])
+        let recent = Planner.recentlyUsed(history: history, gym: home, group: .abs)
+        XCTAssertEqual(recent.map(\.exercise.id), ["ab_machine", "cable_crunch", "crunch"])
+        XCTAssertEqual(recent.map(\.atThisGym), [true, true, false])
+        XCTAssertEqual(recent[1].lastSet, SetRecord(weight: 50, reps: 15))
+        XCTAssertEqual(recent[2].detail, "Last time 20 reps · other gym")
+    }
+
+    func testSkipsWhatThisGymCannotDoAndWhatIsExcluded() {
+        let history = History([
+            workout(1, nil, gym: awayID, [entry("ab_machine", 70, [12]), entry("cable_crunch", 50, [15])]),
+        ])
+        let noMachine = gym(homeID, ["cable"])
+        let recent = Planner.recentlyUsed(history: history, gym: noMachine, group: .abs, excluding: ["cable_crunch"])
+        XCTAssertTrue(recent.isEmpty)
+    }
+}
+
+
+/// Stacks marked 2.5, 7.5, 12.5 … (5 lb steps that start at 2.5).
+final class StackStartTests: XCTestCase {
+
+    func testPlusAndMinusLandOnTheStacksRealWeights() {
+        XCTAssertEqual(StackGrid.up(22.5, step: 5, start: 2.5), 27.5)
+        XCTAssertEqual(StackGrid.down(22.5, step: 5, start: 2.5), 17.5)
+        // A suggestion that was off the stack moves onto it.
+        XCTAssertEqual(StackGrid.up(20, step: 5, start: 2.5), 22.5)
+        XCTAssertEqual(StackGrid.down(20, step: 5, start: 2.5), 17.5)
+        // Never below the top plate, and empty goes straight to it.
+        XCTAssertEqual(StackGrid.down(2.5, step: 5, start: 2.5), 2.5)
+        XCTAssertEqual(StackGrid.up(0, step: 5, start: 2.5), 2.5)
+        // A start of a whole step or more is the same stack.
+        XCTAssertEqual(StackGrid.up(22.5, step: 5, start: 7.5), 27.5)
+    }
+
+    func testWithoutAStartPlusAndMinusWorkAsBefore() {
+        XCTAssertEqual(StackGrid.up(137, step: 5), 142)
+        XCTAssertEqual(StackGrid.down(137, step: 5), 132)
+        XCTAssertEqual(StackGrid.down(3, step: 5), 0)
+        XCTAssertEqual(StackGrid.up(22.5, step: 5, start: 5), 27.5)
+    }
+
+    func testStartChoicesFollowTheStep() {
+        XCTAssertEqual(StackGrid.startChoices(step: 5, smallest: 2.5), [0, 2.5])
+        XCTAssertEqual(StackGrid.startChoices(step: 10, smallest: 2.5), [0, 2.5, 5, 7.5])
+        XCTAssertEqual(StackGrid.startChoices(step: 2.5, smallest: 2.5), [0])
+        XCTAssertEqual(StackGrid.chosenStart(step: 5, start: 7.5, smallest: 2.5), 2.5)
+        XCTAssertEqual(StackGrid.preview(step: 5, start: 2.5, format: { String($0) }), "2.5, 7.5, 12.5 …")
+        XCTAssertEqual(StackGrid.preview(step: 5, start: 0, format: { String(Int($0)) }), "5, 10, 15 …")
+    }
+
+    func testMovingUpStaysOnTheStack() {
+        let up = Progression.suggest(sessions: [session(3, 22.5, [12, 12, 12])], range: 8...12, increment: 5, start: 2.5,
+                                     starterWeight: 30, bodyweight: false, now: now)
+        XCTAssertEqual(up.kind, .increase)
+        XCTAssertEqual(up.targets.map(\.weight), [27.5, 27.5, 27.5])
+    }
+
+    func testLayoffAndFirstTimeStayOnTheStack() {
+        let layoff = Progression.suggest(sessions: [session(20, 42.5, [10, 10, 10])], range: 8...12, increment: 5, start: 2.5,
+                                         starterWeight: 30, bodyweight: false, now: now)
+        XCTAssertEqual(layoff.kind, .layoff)
+        XCTAssertEqual(layoff.targets[0].weight, 37.5)
+        XCTAssertEqual(Progression.reduced(2.5, factor: 0.9, increment: 5, start: 2.5), 2.5)
+        let first = Progression.suggest(sessions: [], range: 8...12, increment: 5, start: 2.5,
+                                        starterWeight: 30, bodyweight: false, now: now)
+        XCTAssertEqual(first.targets[0].weight, 32.5)
+    }
+
+    func testWarmUpsUseTheStacksWeights() {
+        XCTAssertEqual(WarmUp.sets(target: 52.5, step: 5, start: 2.5).map(\.weight), [27.5, 37.5, 42.5])
     }
 }

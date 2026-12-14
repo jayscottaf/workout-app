@@ -23,6 +23,20 @@ enum Store {
         return result
     }
 
+    /// Remember a rest length for these exercises, chosen with Set rest on the timer. 0 goes back to the usual rest.
+    static func setRest(_ seconds: Int, for exerciseIDs: [String], context: ModelContext) {
+        let all = (try? context.fetch(FetchDescriptor<ExercisePrefs>())) ?? []
+        for id in Set(exerciseIDs) {
+            if let existing = all.first(where: { $0.exerciseID == id }) {
+                existing.restSeconds = max(0, seconds)
+            } else if seconds > 0 {
+                // repLow 0: this row sets only the rest, not a rep range.
+                context.insert(ExercisePrefs(exerciseID: id, repLow: 0, repHigh: 0, restSeconds: seconds))
+            }
+        }
+        try? context.save()
+    }
+
     // MARK: starting and editing a workout
 
     @discardableResult
@@ -50,12 +64,19 @@ enum Store {
     private static func configure(_ entry: ExerciseEntry, with planned: PlannedExercise, context: ModelContext) {
         entry.exerciseID = planned.exercise.id
         entry.slotID = planned.slotID
+        entry.isExtra = planned.isExtra
         entry.equipmentID = planned.equipment?.id
         entry.equipmentName = planned.equipment?.name ?? planned.exercise.equipmentType.name
         entry.historyKey = planned.historyKey
         entry.repLow = planned.range.lowerBound
         entry.repHigh = planned.range.upperBound
         entry.increment = planned.increment
+        entry.stackStart = planned.start > 0 ? planned.start : nil
+        entry.barWeight = nil
+        if let id = planned.equipment?.id {
+            let machine = (try? context.fetch(FetchDescriptor<Equipment>(predicate: #Predicate { $0.id == id })))?.first
+            entry.barWeight = machine?.barWeight
+        }
         entry.restSeconds = planned.restSeconds
         entry.explanation = planned.suggestion.explanation
         entry.kindRaw = planned.suggestion.kind.rawValue
@@ -69,9 +90,10 @@ enum Store {
     /// Add an extra exercise to the end of a workout in progress.
     static func add(_ exercise: ExerciseDef, to workout: Workout, gym: Gym?, history: History,
                     overrides: [String: ClosedRange<Int>], context: ModelContext) {
-        let planned = Planner.planExercise(exercise, slotID: nil, gym: gym?.info, history: history,
+        var planned = Planner.planExercise(exercise, slotID: nil, gym: gym?.info, history: history,
                                            rangeOverrides: overrides, quick: workout.isQuick)
-        let order = (workout.entries.map(\.order).max() ?? -1) + 1
+        planned.isExtra = true
+        let order = (workout.allEntries.map(\.order).max() ?? -1) + 1
         addEntry(planned, order: order, to: workout, context: context)
         try? context.save()
     }
@@ -81,23 +103,60 @@ enum Store {
                      overrides: [String: ClosedRange<Int>], context: ModelContext) {
         var planned = Planner.planExercise(exercise, slotID: entry.slotID, gym: gym?.info, history: history,
                                            rangeOverrides: overrides, quick: workout.isQuick)
-        for set in entry.sets.filter({ $0.completedAt == nil }) {
+        for set in entry.allSets.filter({ $0.completedAt == nil }) {
             context.delete(set)
         }
         if entry.completedSets.isEmpty {
+            // A swapped extra is still an extra.
+            planned.isExtra = entry.isExtra
             configure(entry, with: planned, context: context)
         } else {
             // Keep what was logged on the old exercise, and continue on the new one right after it.
             let remaining = max(1, planned.suggestion.targets.count - entry.completedSets.count)
             planned.suggestion.targets = Array(planned.suggestion.targets.prefix(remaining))
             planned.slotID = nil
-            for other in workout.entries where other.order > entry.order { other.order += 1 }
+            for other in workout.allEntries where other.order > entry.order { other.order += 1 }
             addEntry(planned, order: entry.order + 1, to: workout, context: context)
         }
         try? context.save()
     }
 
+    /// Take an exercise out of a workout in progress, with any sets logged on it.
+    /// Only this workout changes: the saved routine keeps the exercise.
+    static func remove(_ entry: ExerciseEntry, from workout: Workout, context: ModelContext) {
+        if let group = entry.supersetID {
+            for other in workout.allEntries where other.supersetID == group { other.supersetID = nil }
+        }
+        workout.entries?.removeAll { $0.id == entry.id }
+        context.delete(entry)
+        for (order, other) in workout.sortedEntries.enumerated() { other.order = order }
+        try? context.save()
+    }
+
     /// "Do it later": move an exercise to the end of the workout, for when its machine is busy.
+    /// Pair two exercises as a superset: `partner` moves to right after `entry`, and their sets alternate.
+    static func superset(_ entry: ExerciseEntry, with partner: ExerciseEntry, in workout: Workout, context: ModelContext) {
+        for other in workout.allEntries where other.supersetID != nil &&
+            (other.supersetID == entry.supersetID || other.supersetID == partner.supersetID) {
+            other.supersetID = nil
+        }
+        let group = UUID()
+        entry.supersetID = group
+        partner.supersetID = group
+        var ordered = workout.sortedEntries.filter { $0.id != partner.id }
+        let at = (ordered.firstIndex { $0.id == entry.id } ?? ordered.count - 1) + 1
+        ordered.insert(partner, at: at)
+        for (order, item) in ordered.enumerated() { item.order = order }
+        try? context.save()
+    }
+
+    /// Back to separate exercises.
+    static func endSuperset(_ entry: ExerciseEntry, in workout: Workout, context: ModelContext) {
+        guard let group = entry.supersetID else { return }
+        for other in workout.allEntries where other.supersetID == group { other.supersetID = nil }
+        try? context.save()
+    }
+
     static func moveToEnd(_ entry: ExerciseEntry, in workout: Workout, context: ModelContext) {
         let others = workout.sortedEntries.filter { $0.id != entry.id }
         for (order, other) in others.enumerated() { other.order = order }
@@ -105,28 +164,74 @@ enum Store {
         try? context.save()
     }
 
-    /// Weight steps to choose from during a workout.
-    static let stepChoices: [Double] = [2.5, 5, 10]
+    /// Pounds or kilograms. Saved weights stay as they are; every weight step moves to the new
+    /// unit's grid (5 lb becomes 2.5 kg and back) so suggestions land on weights you can load.
+    static func switchUnit(to unit: WeightUnit, context: ModelContext) {
+        let old = Units.current
+        guard old != unit else { return }
+        for equipment in (try? context.fetch(FetchDescriptor<Equipment>())) ?? [] {
+            equipment.increment = Units.convertStep(equipment.increment, from: old, to: unit)
+            if let start = equipment.stackStart { equipment.stackStart = Units.convertStep(start, from: old, to: unit) }
+        }
+        for machine in (try? context.fetch(FetchDescriptor<CustomEquipment>())) ?? [] {
+            machine.increment = Units.convertStep(machine.increment, from: old, to: unit)
+        }
+        let open = (try? context.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.endedAt == nil }))) ?? []
+        for entry in open.flatMap(\.allEntries) {
+            entry.increment = Units.convertStep(entry.increment, from: old, to: unit)
+            if let start = entry.stackStart { entry.stackStart = Units.convertStep(start, from: old, to: unit) }
+        }
+        Units.current = unit
+        try? context.save()
+        loadCustom(context)
+    }
 
     /// Change how far one step moves the weight for this exercise. The gym's equipment remembers it for next time.
     static func setIncrement(_ value: Double, for entry: ExerciseEntry, gym: Gym?, context: ModelContext) {
         guard value > 0 else { return }
         entry.increment = value
-        if let id = entry.equipmentID, let equipment = gym?.equipment.first(where: { $0.id == id }) {
+        if let id = entry.equipmentID, let equipment = gym?.allEquipment.first(where: { $0.id == id }) {
             equipment.increment = value
         }
         try? context.save()
     }
 
-    /// Turn a kind of equipment on or off for a gym. Off removes every piece of that kind.
+    /// Where this weight stack's numbers begin (2.5 for a 2.5, 7.5, 12.5 … stack; 0 for the usual 5, 10, 15).
+    /// The gym's equipment remembers it for next time. Today's sets still to come move onto the stack's real weights.
+    static func setStackStart(_ value: Double, for entry: ExerciseEntry, gym: Gym?, context: ModelContext) {
+        let start: Double? = value > 0 ? value : nil
+        entry.stackStart = start
+        if let id = entry.equipmentID, let equipment = gym?.allEquipment.first(where: { $0.id == id }) {
+            equipment.stackStart = start
+        }
+        for set in entry.allSets where set.completedAt == nil && set.weight > 0 {
+            set.weight = Progression.roundTo(set.weight, entry.increment, start: value)
+        }
+        try? context.save()
+    }
+
+    /// What the Smith machine's bar weighs, in pounds. The gym's Smith machine remembers it for next time.
+    static func setBarWeight(_ value: Double, for entry: ExerciseEntry, gym: Gym?, context: ModelContext) {
+        guard value >= 0 else { return }
+        entry.barWeight = value
+        if let id = entry.equipmentID, let equipment = gym?.allEquipment.first(where: { $0.id == id }) {
+            equipment.barWeight = value
+        }
+        try? context.save()
+    }
+
+    /// Turn a kind of equipment on or off without changing the identity of any piece.
     static func setHas(_ type: EquipmentType, _ has: Bool, gym: Gym, context: ModelContext) {
-        let current = gym.equipment.filter { $0.typeID == type.id }
-        if has, current.isEmpty {
-            let item = Equipment(typeID: type.id, name: type.name, increment: type.defaultIncrement)
+        let matches = gym.allEquipment.filter { $0.typeID == type.id }
+        if has, matches.isEmpty {
+            let item = Equipment(typeID: type.id, name: type.name, increment: type.step)
             context.insert(item)
             item.gym = gym
-        } else if !has {
-            for item in current { context.delete(item) }
+        } else {
+            let disabledAt = has ? nil : Date()
+            for item in matches where (item.disabledAt == nil) != has {
+                item.disabledAt = disabledAt
+            }
         }
         try? context.save()
     }
@@ -164,7 +269,7 @@ enum Store {
         try? context.save()
         loadCustom(context)
         if let gym, equipmentID != EquipmentCatalog.bodyweightID, let type = EquipmentCatalog.type(equipmentID),
-           !gym.equipment.contains(where: { $0.typeID == equipmentID }) {
+           !gym.items.contains(where: { $0.typeID == equipmentID }) {
             setHas(type, true, gym: gym, context: context)
         }
         return exercise.def
@@ -186,7 +291,8 @@ enum Store {
             .compactMap { candidate -> (Int, ExerciseDef)? in
                 let theirs = words(candidate.name)
                 guard mine.isSubset(of: theirs) || theirs.isSubset(of: mine) else { return nil }
-                return (theirs.symmetricDifference(mine).count, candidate)
+                // The everyday exercises first, then the rest of the library.
+                return (theirs.symmetricDifference(mine).count + (ExerciseCatalog.moreIDs.contains(candidate.id) ? 100 : 0), candidate)
             }
             .sorted { $0.0 < $1.0 }
             .prefix(3)
@@ -213,7 +319,7 @@ enum Store {
         let machineID = exercise.equipmentID
         if machineID.hasPrefix(CustomEquipment.prefix) {
             for item in (try? context.fetch(FetchDescriptor<Equipment>(predicate: #Predicate { $0.typeID == machineID }))) ?? [] {
-                if let gym = item.gym, !gym.equipment.contains(where: { $0.typeID == builtIn.equipment }) {
+                if let gym = item.gym, !gym.items.contains(where: { $0.typeID == builtIn.equipment }) {
                     setHas(builtIn.equipmentType, true, gym: gym, context: context)
                 }
             }
@@ -277,11 +383,17 @@ enum Store {
         let kind = past.isEmpty ? nil : Stats.detectPR(weight: set.weight, reps: set.reps, prior: past + earlierToday)
         set.completedAt = date
         set.prKindRaw = kind?.rawValue
-        // If the weight was changed, carry it to the sets still to come.
-        if set.weight != set.targetWeight {
-            for later in entry.sortedSets where later.completedAt == nil && later.index > set.index {
-                later.weight = set.weight
-            }
+        let later = entry.sortedSets.filter { $0.completedAt == nil && $0.index > set.index }
+        if let stepUp = Progression.weightAfterTopSet(weight: set.weight, reps: set.reps, repHigh: entry.repHigh,
+                                                      increment: entry.increment, start: entry.stackStart ?? 0,
+                                                      isBodyweight: entry.isBodyweight,
+                                                      assisted: entry.exercise?.isAssisted ?? false) {
+            // Reached the top of the range: the next sets go up a step (less help on assisted machines).
+            let assisted = entry.exercise?.isAssisted ?? false
+            for next in later where assisted ? next.weight > stepUp : next.weight < stepUp { next.weight = stepUp }
+        } else if set.weight != set.targetWeight {
+            // If the weight was changed, carry it to the sets still to come.
+            for next in later { next.weight = set.weight }
         }
         try? context.save()
         return kind
@@ -301,8 +413,8 @@ enum Store {
             try? context.save()
             return false
         }
-        for entry in Array(workout.entries) {
-            for set in entry.sets.filter({ $0.completedAt == nil }) { context.delete(set) }
+        for entry in Array(workout.allEntries) {
+            for set in entry.allSets.filter({ $0.completedAt == nil }) { context.delete(set) }
             if entry.completedSets.isEmpty { context.delete(entry) }
         }
         workout.endedAt = date
@@ -325,10 +437,10 @@ enum Store {
 
     /// Remove one logged set. An exercise left with no sets goes too.
     static func remove(_ set: SetEntry, from entry: ExerciseEntry, context: ModelContext) {
-        entry.sets.removeAll { $0.id == set.id }
+        entry.sets?.removeAll { $0.id == set.id }
         context.delete(set)
-        if entry.sets.isEmpty {
-            entry.workout?.entries.removeAll { $0.id == entry.id }
+        if entry.allSets.isEmpty {
+            entry.workout?.entries?.removeAll { $0.id == entry.id }
             context.delete(entry)
         } else {
             for (index, remaining) in entry.sortedSets.enumerated() { remaining.index = index }
@@ -361,8 +473,8 @@ enum Store {
 
     // MARK: plain-language summary
 
-    /// "You beat last time on 11 of 18 sets. Lat pulldown moves up to 125 lb next time..."
-    static func summaryText(_ workout: Workout) -> String {
+    static func summaryText(_ workout: Workout, workouts: [Workout], gym: GymInfo?,
+                            rangeOverrides: [String: ClosedRange<Int>]) -> String {
         let sets = workout.completedSets
         var parts: [String] = []
         let comparable = sets.filter { $0.lastReps != nil }
@@ -372,21 +484,27 @@ enum Store {
             let beat = comparable.filter(\.beatLastTime).count
             parts.append("You beat last time on \(beat) of \(comparable.count) sets.")
         }
-        var movingUp: [String] = []
-        var staying: [String] = []
-        for entry in workout.sortedEntries {
-            let done = entry.completedSets
-            guard let top = done.map(\.weight).max(), top > 0, !done.isEmpty else { continue }
-            if done.allSatisfy({ $0.reps >= entry.repHigh }) {
-                movingUp.append("\(entry.name) hit \(entry.repHigh) reps on every set, so next time it moves up to \(Fmt.lb(Progression.roundTo(top + entry.increment, entry.increment)))")
-            } else {
-                staying.append("\(entry.name) stays at \(Fmt.lb(top)) until every set reaches \(entry.repHigh)")
-            }
+        // A calendar entry describes the next target as of that workout, using no later sessions.
+        let previous = finished(workouts).filter { $0.startedAt < workout.startedAt }
+        let history = History([workout.record] + previous.map(\.record))
+        let plans = workout.sortedEntries.compactMap { entry -> PlannedExercise? in
+            guard !entry.completedSets.isEmpty, let exercise = entry.exercise,
+                  !ExerciseCatalog.isRetired(exercise.id), Planner.isAvailable(exercise, gym: gym) else { return nil }
+            let plan = Planner.planExercise(exercise, slotID: entry.slotID, gym: gym, history: history,
+                                            rangeOverrides: rangeOverrides, now: workout.endedAt ?? workout.startedAt)
+            // Another machine (or one that no longer exists) cannot use this session's history.
+            return plan.historyKey == entry.historyKey ? plan : nil
         }
-        if let first = movingUp.first {
-            parts.append(first + (movingUp.count > 1 ? ", and \(movingUp.count - 1) more move up too." : "."))
+        let increase = plans.first { $0.suggestion.kind == .increase }
+        let other = plans.first { $0.suggestion.kind != .increase }
+        for plan in [increase, other].compactMap({ $0 }) {
+            guard let target = plan.suggestion.targets.first else { continue }
+            let exercise = plan.exercise
+            let amount = exercise.isAssisted
+                ? "\(target.reps) reps with \(Fmt.lb(target.weight)) of assistance"
+                : SetCount.amount(weight: target.weight, count: target.reps, timed: exercise.isTimed)
+            parts.append("Next time, start \(exercise.name) at \(amount).")
         }
-        if let first = staying.first { parts.append(first + ".") }
         return parts.joined(separator: " ")
     }
 
@@ -399,7 +517,7 @@ enum Store {
         if demo {
             DemoData.seed(context)
         } else {
-            makeGym(name: "My gym", typeIDs: EquipmentCatalog.commonIDs, context: context)
+            makeGym(name: "My gym", typeIDs: EquipmentCatalog.all.map(\.id), context: context)
         }
         try? context.save()
     }
@@ -410,7 +528,7 @@ enum Store {
         context.insert(gym)
         for (offset, typeID) in typeIDs.enumerated() {
             guard let type = EquipmentCatalog.type(typeID) else { continue }
-            let item = Equipment(typeID: type.id, name: type.name, increment: type.defaultIncrement)
+            let item = Equipment(typeID: type.id, name: type.name, increment: type.step)
             item.createdAt = Date().addingTimeInterval(Double(offset))
             context.insert(item)
             item.gym = gym

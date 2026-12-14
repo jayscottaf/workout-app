@@ -74,12 +74,33 @@ struct EquipmentType: Identifiable, Hashable {
     let id: String
     let name: String
     let category: EquipmentCategory
+    /// In pounds, for built-in equipment on the pound grid (5 lb); see `step`.
     let defaultIncrement: Double
     let loading: String
+
+    /// The starting weight step in the unit chosen in Settings, saved in pounds (5 lb, or 2.5 kg).
+    /// Machines you added already have a step you chose, so it is used as is.
+    var step: Double { id.hasPrefix("custom-") ? defaultIncrement : Units.step(defaultIncrement) }
+
+    /// Something you set before you start (seat, pad, pin): every machine, benches with a pad height,
+    /// and body weight stations you added yourself (a Roman chair, say). Free weights and bars have nothing to set.
+    var hasSettings: Bool {
+        category == .machine || EquipmentCatalog.padHeightIDs.contains(id)
+            || (category == .bodyweight && id.hasPrefix("custom-"))
+    }
+
+    /// Example text for "Your settings" on this equipment.
+    var settingsExample: String { category == .bodyweight ? "Pad height 3" : "Seat 4, back pad 2" }
+
+    /// What the settings line is called on the workout screen.
+    var settingsTitle: String { category == .machine ? "Machine settings" : "Your settings" }
 }
 
 enum EquipmentCatalog {
     static let bodyweightID = "bodyweight"
+
+    /// Body weight stations with a numbered pad or pin to set (back extension, GHD).
+    static let padHeightIDs: Set<String> = ["backExtension", "ghd"]
 
     /// Machines you added yourself. Filled in from saved data when the app starts.
     static var custom: [EquipmentType] = []
@@ -88,11 +109,14 @@ enum EquipmentCatalog {
 
     static var all: [EquipmentType] { builtIn + custom }
 
-    static let builtIn: [EquipmentType] = [
+    static let builtIn: [EquipmentType] = core + more
+
+    /// The everyday equipment. More is in CatalogMore.swift.
+    static let core: [EquipmentType] = [
         EquipmentType(id: "dumbbells", name: "Dumbbells", category: .freeWeight, defaultIncrement: 5, loading: "Free weight"),
         EquipmentType(id: "barbell", name: "Barbell and plates", category: .freeWeight, defaultIncrement: 5, loading: "Free weight"),
         EquipmentType(id: "ezBar", name: "EZ curl bar (bent bar)", category: .freeWeight, defaultIncrement: 5,
-                      loading: "Free weight · bar about 20 lb"),
+                      loading: "Free weight · bar about 20 lb (10 kg)"),
         EquipmentType(id: "pullupBar", name: "Pull-up bar", category: .bodyweight, defaultIncrement: 5, loading: "Body weight"),
         EquipmentType(id: "dipStation", name: "Dip station", category: .bodyweight, defaultIncrement: 5, loading: "Body weight"),
         EquipmentType(id: "backExtension", name: "Back extension bench", category: .bodyweight, defaultIncrement: 5,
@@ -126,7 +150,7 @@ enum EquipmentCatalog {
         index[id] ?? custom.first { $0.id == id } ?? retired.first { $0.id == id }
     }
 
-    /// What a typical commercial gym has. Used to pre-tick the list when adding a gym.
+    /// What a typical commercial gym has. Used for the sample gym in demo data; new gyms start with everything.
     static let commonIDs: [String] = [
         "dumbbells", "barbell", "pullupBar", "cable", "latPulldown", "seatedRow",
         "chestPress", "pecDeck", "legPress", "legExtension", "legCurl", "calfRaise",
@@ -152,6 +176,21 @@ struct ExerciseDef: Identifiable, Hashable {
     var equipmentType: EquipmentType { EquipmentCatalog.type(equipment) ?? EquipmentCatalog.bodyweight }
     var isBodyweight: Bool { equipmentType.category == .bodyweight }
     var restSeconds: Int { compound ? 120 : 75 }
+    /// Holds like the plank are logged in seconds: repLow...repHigh is a time, and "reps" on a set means seconds.
+    var isTimed: Bool { pattern == ExerciseDef.holdPattern }
+    /// Assisted pull-up and dip machines: the weight is help, so going up means less of it.
+    var isAssisted: Bool { equipment == "assistedPullup" }
+    static let holdPattern = "core_hold"
+}
+
+/// "12 reps", or "45 sec" for a hold like the plank.
+enum SetCount {
+    static func text(_ count: Int, timed: Bool) -> String { timed ? "\(count) sec" : "\(count) reps" }
+    /// "BW × 12", "135 lb × 8", or "45 sec" for a hold done at body weight ("+25 lb · 45 sec" holding a plate).
+    static func amount(weight: Double, count: Int, timed: Bool) -> String {
+        guard timed else { return weight > 0 ? "\(Fmt.lb(weight)) × \(count)" : "\(count) reps" }
+        return weight > 0 ? "\(Fmt.lb(weight)) · \(count) sec" : "\(count) sec"
+    }
 }
 
 enum ExerciseCatalog {
@@ -168,7 +207,11 @@ enum ExerciseCatalog {
 
     static var all: [ExerciseDef] { builtIn + custom }
 
-    static let builtIn: [ExerciseDef] = [
+    /// Everyday exercises first, then the rest of the library (CatalogMore.swift).
+    static let builtIn: [ExerciseDef] = core + more
+
+    /// The everyday set the app started with. Routines and suggestions lean on these first.
+    static let core: [ExerciseDef] = [
         // Chest
         ex("db_bench", "Dumbbell bench press", .chest, [.triceps, .delts], "dumbbells", "hpress", 8, 12, compound: true, start: 30),
         ex("bb_bench", "Barbell bench press", .chest, [.triceps, .delts], "barbell", "hpress", 6, 10, compound: true, start: 95),
@@ -425,11 +468,32 @@ enum AbsAddOn {
 }
 
 enum Fmt {
-    /// 120 -> "120", 122.5 -> "122.5"
-    static func weight(_ w: Double) -> String {
-        if w == w.rounded() { return String(Int(w)) }
-        return String(format: "%.1f", w)
-    }
+    /// A saved weight (pounds) as a number in the unit chosen in Settings: 120 -> "120", 122.5 -> "122.5".
+    static func weight(_ w: Double) -> String { Units.number(w) }
 
-    static func lb(_ w: Double) -> String { "\(weight(w)) lb" }
+    /// "120 lb" or "54.5 kg".
+    static func lb(_ w: Double) -> String { "\(weight(w)) \(Units.symbol)" }
+
+    /// A weight the lifter typed, returned in pounds: "225", "122.5", "122,5", "225 lb" or "100 kg".
+    /// A number on its own is read in `unit`; "lb" or "kg" after it wins. Rounded to the precision the app
+    /// shows (0.1 lb, 0.05 kg). Nil for anything that isn't a weight from 0 (body weight) to 2,000 lb,
+    /// so a stray typo leaves the set unchanged.
+    static func parseWeight(_ text: String, unit: WeightUnit = Units.current) -> Double? {
+        var t = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        var unit = unit
+        for (suffix, meant) in [("lbs", WeightUnit.lb), ("lb", .lb), ("kgs", .kg), ("kg", .kg)] where t.hasSuffix(suffix) {
+            t = String(t.dropLast(suffix.count)).trimmingCharacters(in: .whitespaces)
+            unit = meant
+            break
+        }
+        t = t.replacingOccurrences(of: ",", with: ".")
+        guard !t.isEmpty, let value = Double(t), value.isFinite, value >= 0 else { return nil }
+        let pounds: Double
+        if unit == .kg {
+            pounds = Units.pounds((value * 20).rounded() / 20, from: .kg)
+        } else {
+            pounds = (value * 10).rounded() / 10
+        }
+        return pounds <= 2000 ? pounds : nil
+    }
 }

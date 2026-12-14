@@ -3,6 +3,8 @@ import SwiftData
 
 /// Home screen: offers whichever day is next, plus add-ons, weekly goal and cardio.
 struct TodayView: View {
+    /// Redraws every weight when pounds or kilograms is changed in Settings.
+    @AppStorage(Units.key) private var weightUnit = WeightUnit.lb.rawValue
     let onStart: (Workout) -> Void
 
     @Environment(\.modelContext) private var context
@@ -12,6 +14,7 @@ struct TodayView: View {
     @Query private var prefs: [ExercisePrefs]
     @AppStorage("currentGymID") private var currentGymID = ""
     @AppStorage("weeklyGoal") private var weeklyGoal = 3
+    @AppStorage(CardioSetting.key) private var cardioCounts = true
     @AppStorage("absEveryDays") private var absEveryDays = 3
     @AppStorage("keptPairs") private var keptPairs = ""
 
@@ -22,12 +25,16 @@ struct TodayView: View {
     @State private var showRoutine = false
     @State private var equipmentGym: Gym?
     @ObservedObject private var routine = RoutineStore.shared
+    /// A coach nudge you tapped, shown here in full.
+    @ObservedObject private var coach = CoachNotifications.shared
     @State private var showRecap = false
     /// Today's exercises after "Edit today" (swaps, removals, additions, order). nil = the routine as planned.
     @State private var customPlan: [PlannedExercise]?
     @State private var editingToday = false
     /// The muscle tag that is open to show its parts (upper, middle, lower chest...).
     @State private var openTag: Muscle?
+    /// A muscle part with nothing today that you tapped, to pick an exercise for it.
+    @State private var focusPart: MusclePart?
 
     private var currentGym: Gym? {
         gyms.first { $0.id.uuidString == currentGymID } ?? gyms.first
@@ -41,12 +48,16 @@ struct TodayView: View {
         let overrides = Store.rangeOverrides(prefs)
         let plan = customPlan ?? Planner.plan(day: day, includeAbs: includeAbs, quick: false, gym: gym?.info, history: history,
                                                rangeOverrides: overrides)
-        let status = Streak.status(dates: Store.finished(workouts).map(\.startedAt), goal: weeklyGoal)
+        let status = Streak.status(dates: Store.finished(workouts).map(\.startedAt),
+                                   cardioDates: cardioCounts ? health.cardio.map(\.date) : [], goal: weeklyGoal)
         let active = workouts.first { $0.endedAt == nil }
 
         ScrollView {
             VStack(spacing: 12) {
                 header(gym: gym)
+                if let card = coach.opened, active == nil {
+                    coachCard(card, day: day, history: history, gym: gym, overrides: overrides)
+                }
                 if let active {
                     resumeCard(active)
                 } else {
@@ -82,9 +93,23 @@ struct TodayView: View {
                 }
             }
         }
+        .sheet(item: $focusPart) { part in
+            AddExerciseSheet(gym: gym, excluded: Set(plan.map(\.exercise.id)), current: plan.map(\.exercise.id),
+                             focus: part) { exercise in
+                // Added for today only, as an extra: done here, it comes back next time on this day.
+                var added = Planner.planExercise(exercise, slotID: nil, gym: gym?.info, history: history,
+                                                 rangeOverrides: overrides, quick: false)
+                added.isExtra = true
+                customPlan = plan + [added]
+                focusPart = nil
+                Haptics.tap()
+            }
+        }
         // Today's edits belong to this day at this gym.
         .onChange(of: dayOverride?.id) { customPlan = nil; openTag = nil }
         .onChange(of: currentGymID) { customPlan = nil }
+        // A nudge tapped while Settings was open (the sample): close it so the card shows.
+        .onChange(of: coach.opened) { _, card in if card != nil { showSettings = false } }
     }
 
     // MARK: header
@@ -94,7 +119,9 @@ struct TodayView: View {
             VStack(alignment: .leading, spacing: 2) {
                 CapsLabel(Date().longDay)
                 Text("Today")
-                    .font(Theme.rounded(34))
+                    .scaledFont(34, weight: .heavy, design: .rounded)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .accessibilityAddTraits(.isHeader)
             }
             Spacer()
@@ -120,9 +147,9 @@ struct TodayView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "mappin.circle.fill").foregroundStyle(Theme.volt)
                     Text(gym?.name ?? "No gym")
-                        .font(.system(size: 14, weight: .semibold))
+                        .scaledFont(14, weight: .semibold)
                         .lineLimit(1)
-                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .heavy)).foregroundStyle(Theme.muted)
+                    Image(systemName: "chevron.down").scaledFont(10, weight: .heavy).foregroundStyle(Theme.muted)
                 }
                 .padding(.horizontal, 14)
                 .frame(height: 44)
@@ -154,7 +181,7 @@ struct TodayView: View {
                         Text("Change")
                         Image(systemName: "chevron.down")
                     }
-                    .font(.system(size: 13, weight: .bold))
+                    .scaledFont(13, weight: .bold)
                     .foregroundStyle(Theme.onVolt)
                     .frame(minWidth: 44, minHeight: 32)
                 }
@@ -162,12 +189,12 @@ struct TodayView: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(day.title)
-                    .font(Theme.rounded(36))
+                    .scaledFont(36, weight: .heavy, design: .rounded)
                     .tracking(-0.8)
                     .minimumScaleFactor(0.7)
                     .lineLimit(1)
                 Text("\(plan.count) exercises · about \(Planner.estimateMinutes(plan)) min · \(lastDone(day))")
-                    .font(.system(size: 15, weight: .medium))
+                    .scaledFont(15, weight: .medium)
                     .foregroundStyle(Theme.onVoltSoft)
                 muscleTags(plan.map(\.exercise.id))
                 if let pair = Overlap.firstPair(plan.map(\.exercise), kept: Overlap.keptPairs(keptPairs)) {
@@ -190,7 +217,7 @@ struct TodayView: View {
                             .frame(minHeight: 32)
                         }
                     }
-                    .font(.system(size: 13, weight: .semibold))
+                    .scaledFont(13, weight: .semibold)
                     .foregroundStyle(Theme.onVolt)
                     .padding(.top, 6)
                     .accessibilityElement(children: .contain)
@@ -201,12 +228,12 @@ struct TodayView: View {
                         editingToday = true
                     } label: {
                         Label(customPlan == nil ? "Edit today's exercises" : "Changed for today · edit", systemImage: "list.bullet")
-                            .font(.system(size: 13, weight: .bold))
+                            .scaledFont(13, weight: .bold)
                     }
                     .accessibilityIdentifier("editToday")
                     if customPlan != nil {
                         Button("Undo") { customPlan = nil }
-                            .font(.system(size: 13, weight: .bold))
+                            .scaledFont(13, weight: .bold)
                             .underline()
                             .accessibilityLabel("Undo today's changes")
                             .accessibilityIdentifier("undoToday")
@@ -230,7 +257,7 @@ struct TodayView: View {
                     start(day: day, quick: true, history: history, gym: gym, overrides: overrides)
                 } label: {
                     Text("20 min")
-                        .font(.system(size: 15, weight: .bold))
+                        .scaledFont(15, weight: .bold)
                         .foregroundStyle(Theme.onVolt)
                         .padding(.horizontal, 18)
                         .frame(height: 52)
@@ -250,11 +277,11 @@ struct TodayView: View {
         VStack(alignment: .leading, spacing: 14) {
             CapsLabel("Workout in progress", color: Theme.onVolt)
             Text(active.title)
-                .font(Theme.rounded(36))
+                .scaledFont(36, weight: .heavy, design: .rounded)
                 .minimumScaleFactor(0.7)
                 .lineLimit(1)
             Text("\(active.completedSets.count) sets logged so far")
-                .font(.system(size: 15, weight: .medium))
+                .scaledFont(15, weight: .medium)
                 .foregroundStyle(Theme.onVoltSoft)
             Button("Pick up where you left off") { onStart(active) }
                 .buttonStyle(PrimaryButtonStyle(fill: Theme.onVolt, foreground: Theme.text, height: 52))
@@ -281,11 +308,11 @@ struct TodayView: View {
                                 Text(muscle.title)
                                 if split {
                                     Image(systemName: "chevron.down")
-                                        .font(.system(size: 9, weight: .heavy))
+                                        .scaledFont(9, weight: .heavy)
                                         .rotationEffect(.degrees(open ? 180 : 0))
                                 }
                             }
-                            .font(.system(size: 13, weight: .semibold))
+                            .scaledFont(13, weight: .semibold)
                             .foregroundStyle(open ? Theme.volt : Theme.onVolt)
                             .padding(.horizontal, 10)
                             .frame(minHeight: 28)
@@ -303,14 +330,34 @@ struct TodayView: View {
                 if let muscle = openTag, muscles.contains(muscle) {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(MuscleParts.breakdown(ids, muscle: muscle), id: \.part) { row in
-                            (Text("\(row.part): ").bold()
-                             + Text(row.exercises.isEmpty ? "nothing today" : row.exercises.joined(separator: ", ")))
-                                .font(.system(size: 13))
-                                .foregroundStyle(row.exercises.isEmpty ? Theme.onVoltSoft : Theme.onVolt)
-                                .fixedSize(horizontal: false, vertical: true)
+                            if row.exercises.isEmpty {
+                                // A part nothing works today: tap to pick something for it. No warning, just an offer.
+                                Button {
+                                    focusPart = MusclePart(muscle: muscle, name: row.part)
+                                } label: {
+                                    (Text("\(row.part): ").bold().foregroundStyle(Theme.onVolt)
+                                     + Text("nothing today · ")
+                                     + Text(Image(systemName: "plus")).bold().foregroundStyle(Theme.onVolt)
+                                     + Text(" Add one").bold().underline().foregroundStyle(Theme.onVolt))
+                                        .scaledFont(13)
+                                        .foregroundStyle(Theme.onVoltSoft)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .frame(minHeight: 32, alignment: .leading)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("\(MuscleParts.label(row.part, of: muscle)): nothing today. Add one")
+                                .accessibilityHint("Shows exercises for it that this gym has")
+                                .accessibilityIdentifier("addPart-\(row.part)")
+                            } else {
+                                (Text("\(row.part): ").bold() + Text(row.exercises.joined(separator: ", ")))
+                                    .scaledFont(13)
+                                    .foregroundStyle(Theme.onVolt)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                     }
-                    .accessibilityElement(children: .combine)
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("tagParts")
                 }
             }
@@ -372,18 +419,68 @@ struct TodayView: View {
         onStart(workout)
     }
 
+    // MARK: coach
+
+    /// The whole nudge you tapped (a banner can cut it off), with a way to start straight away.
+    private func coachCard(_ card: CoachCard, day: DayType, history: History, gym: Gym?,
+                           overrides: [String: ClosedRange<Int>]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                CapsLabel("Coach")
+                Spacer()
+                Button {
+                    coach.opened = nil
+                } label: {
+                    Image(systemName: "xmark")
+                        .scaledFont(14, weight: .bold)
+                        .foregroundStyle(Theme.muted)
+                        .frame(width: 32, height: 32)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close")
+            }
+            Text(card.title)
+                .scaledFont(20, weight: .heavy)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(card.body)
+                .scaledFont(16)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(card.quick ? "Start the 20-minute \(day.title)" : "Start \(day.title)") {
+                coach.opened = nil
+                start(day: day, quick: card.quick, history: history, gym: gym, overrides: overrides)
+            }
+            .buttonStyle(PrimaryButtonStyle(height: 52))
+            .accessibilityIdentifier("coachStart")
+            Button("Not now") { coach.opened = nil }
+                .scaledFont(15, weight: .semibold)
+                .foregroundStyle(Theme.muted)
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .buttonStyle(.plain)
+        }
+        .card()
+        .accessibilityIdentifier("coachCard")
+    }
+
     // MARK: week and streak
 
     private func weekCard(_ status: WeekStatus) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             CapsLabel("This week")
             HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text("\(status.thisWeek)").font(Theme.rounded(28))
+                Text("\(status.thisWeek)").scaledFont(28, weight: .heavy, design: .rounded)
                 Text("of \(status.goal) workouts")
-                    .font(.system(size: 15, weight: .semibold))
+                    .scaledFont(15, weight: .semibold)
                     .foregroundStyle(Theme.muted)
             }
             SegmentBar(filled: status.thisWeek, total: status.goal)
+            if status.cardio > 0 {
+                Text(WeekText.breakdown(lifts: status.lifts, cardio: status.cardio))
+                    .scaledFont(13)
+                    .foregroundStyle(Theme.muted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .accessibilityIdentifier("weekBreakdown")
+            }
         }
         .card()
         .accessibilityElement(children: .combine)
@@ -393,16 +490,22 @@ struct TodayView: View {
         VStack(alignment: .leading, spacing: 10) {
             CapsLabel("Streak")
             HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text("\(status.streak)").font(Theme.rounded(28))
+                Text("\(status.streak)").scaledFont(28, weight: .heavy, design: .rounded)
                 Text(status.streak == 1 ? "week" : "weeks")
-                    .font(.system(size: 15, weight: .semibold))
+                    .scaledFont(15, weight: .semibold)
                     .foregroundStyle(Theme.muted)
             }
             Text(streakHint(status))
-                .font(.system(size: 13))
+                .scaledFont(13)
                 .foregroundStyle(Theme.muted)
                 .lineLimit(2, reservesSpace: false)
                 .fixedSize(horizontal: false, vertical: true)
+            if status.best > status.streak {
+                Text("Best: \(status.best) weeks")
+                    .scaledFont(13, weight: .semibold)
+                    .foregroundStyle(Theme.muted)
+                    .accessibilityIdentifier("bestStreak")
+            }
         }
         .card()
         .accessibilityElement(children: .combine)
@@ -464,9 +567,9 @@ struct TodayView: View {
     private func addOnRow(title: String, detail: String, isOn: Bool, label: String, action: @escaping () -> Void) -> some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 16, weight: .bold))
+                Text(title).scaledFont(16, weight: .bold)
                 Text(detail)
-                    .font(.system(size: 13))
+                    .scaledFont(13)
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -500,9 +603,9 @@ struct TodayView: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Your \(previousMonth.formatted(.dateTime.month(.wide))) recap is ready")
-                        .font(.system(size: 16, weight: .bold))
+                        .scaledFont(16, weight: .bold)
                     Text("See what you got done last month")
-                        .font(.system(size: 13))
+                        .scaledFont(13)
                         .foregroundStyle(Theme.muted)
                 }
                 Spacer()
@@ -518,24 +621,24 @@ struct TodayView: View {
     private var cardioCard: some View {
         if health.connected {
             HStack(spacing: 12) {
-                Image(systemName: "figure.run")
-                    .font(.system(size: 17, weight: .bold))
+                Image(systemName: health.cardio.first?.kind.symbol ?? "figure.run")
+                    .scaledFont(17, weight: .bold)
                     .foregroundStyle(Theme.blue)
                     .frame(width: 40, height: 40)
                     .background(Theme.blueDim, in: Circle())
                     .accessibilityHidden(true)
                 if let latest = health.cardio.first {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(latest.title).font(.system(size: 15, weight: .bold))
+                        Text(latest.title).scaledFont(15, weight: .bold)
                         Text("\(latest.date.shortDay) · \(latest.durationText) · from Apple Health")
-                            .font(.system(size: 13))
+                            .scaledFont(13)
                             .foregroundStyle(Theme.muted)
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("No runs or walks yet").font(.system(size: 15, weight: .bold))
-                        Text("They appear here from Apple Health")
-                            .font(.system(size: 13))
+                        Text("No cardio yet").scaledFont(15, weight: .bold)
+                        Text("Runs, rides and more appear here from Apple Health")
+                            .scaledFont(13)
                             .foregroundStyle(Theme.muted)
                     }
                 }
@@ -549,14 +652,14 @@ struct TodayView: View {
             } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "heart.fill")
-                        .font(.system(size: 16, weight: .bold))
+                        .scaledFont(16, weight: .bold)
                         .foregroundStyle(Theme.blue)
                         .frame(width: 40, height: 40)
                         .background(Theme.blueDim, in: Circle())
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Connect Apple Health").font(.system(size: 15, weight: .bold))
-                        Text("Shows your runs and walks, saves your lifting")
-                            .font(.system(size: 13))
+                        Text("Connect Apple Health").scaledFont(15, weight: .bold)
+                        Text("Shows your cardio, saves your lifting")
+                            .scaledFont(13)
                             .foregroundStyle(Theme.muted)
                     }
                     Spacer(minLength: 0)

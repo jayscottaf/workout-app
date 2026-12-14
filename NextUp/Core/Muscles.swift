@@ -137,7 +137,7 @@ struct Overlap: Equatable {
     var message: String {
         switch kind {
         case .sameMovement:
-            let what = Overlap.movementName(other.pattern).map { "both \($0)" } ?? "same movement"
+            let what = (ExerciseStyle.info(of: other)?.name ?? Overlap.movementName(other.pattern)).map { "both \($0)" } ?? "same movement"
             return "Same job as \(other.name): \(what) for \(other.muscle.title.lowercased())."
         case .sameMuscle:
             return "Also works \(other.muscle.title.lowercased()), like \(other.name)."
@@ -147,12 +147,16 @@ struct Overlap: Equatable {
     /// The first exercise in `others` that does the same job as `exercise`.
     /// Same main muscle with a different movement (flat and incline press, pushdown and overhead
     /// extension) is fine: it works the muscle from another angle, so it is not flagged.
+    /// Same movement in a different position or resistance profile (standing curl and preacher curl,
+    /// pushdown and kickback, seated and standing calf raise) is not flagged either: see `ExerciseStyle`.
     static func find(_ exercise: ExerciseDef, among others: [ExerciseDef], kept: Set<String> = []) -> Overlap? {
         for other in others where other.id != exercise.id && other.muscle == exercise.muscle {
             if kept.contains(pairKey(exercise.id, other.id)) { continue }
             let ownMade = exercise.pattern.hasPrefix("custom.") || other.pattern.hasPrefix("custom.")
             if ownMade { return Overlap(other: other, kind: .sameMuscle) }
-            if other.pattern == exercise.pattern { return Overlap(other: other, kind: .sameMovement) }
+            if other.pattern == exercise.pattern && ExerciseStyle.key(of: other) == ExerciseStyle.key(of: exercise) {
+                return Overlap(other: other, kind: .sameMovement)
+            }
         }
         return nil
     }
@@ -206,15 +210,27 @@ struct Overlap: Equatable {
         case "abs_flex": return "crunches"
         case "abs_leg": return "leg raises"
         case "abs_rot": return "twisting crunches"
+        case "core_hold": return "planks"
+        case "dpress": return "decline presses"
+        case "cg_press": return "close-grip presses"
+        case "shrug": return "shrugs"
+        case "upright": return "upright rows"
+        case "front_raise": return "front raises"
+        case "hip_thrust": return "hip thrusts"
+        case "kickback": return "glute kickbacks"
+        case "abduct": return "hip abductions"
+        case "adduct": return "hip adductions"
         default: return nil
         }
     }
 }
 
 /// One part of a muscle that some exercises work harder than others, for example the upper chest.
-struct MusclePart: Hashable {
+struct MusclePart: Hashable, Identifiable {
     var muscle: Muscle
     var name: String
+
+    var id: String { "\(muscle.rawValue).\(name)" }
 }
 
 /// Parts of a muscle that the choice of exercise shifts the work toward. Not isolation: a flat press
@@ -233,7 +249,7 @@ enum MuscleParts {
 
     static func hasParts(_ muscle: Muscle) -> Bool { !parts(of: muscle).isEmpty }
 
-    /// Parts worth a reminder when missed. Lower chest is optional: dips are the only thing here that targets it.
+    /// Parts worth a reminder when missed. Lower chest is optional: only dips and decline presses target it.
     static func isKey(_ part: String, of muscle: Muscle) -> Bool { !(muscle == .chest && part == "Lower") }
 
     /// "Upper chest", "Triceps long head", "Brachialis", "Side delts".
@@ -258,6 +274,10 @@ enum MuscleParts {
         case "hammer": return [MusclePart(muscle: .biceps, name: "Brachialis")]
         case "vpress": return [MusclePart(muscle: .delts, name: "Front")]
         case "lateral": return [MusclePart(muscle: .delts, name: "Side")]
+        case "upright": return [MusclePart(muscle: .delts, name: "Side")]
+        case "front_raise": return [MusclePart(muscle: .delts, name: "Front")]
+        case "dpress": return [MusclePart(muscle: .chest, name: "Lower")]
+        case "cg_press": return [MusclePart(muscle: .triceps, name: "Outer heads")]
         default: return []
         }
     }
@@ -269,6 +289,24 @@ enum MuscleParts {
             let names = exercises.filter { parts(for: $0).contains(MusclePart(muscle: muscle, name: part)) }.map(\.name)
             return (part, names)
         }
+    }
+
+    /// Exercises that focus on one part and that this gym can do, for "Add one" on a part with nothing today.
+    /// Ones you have done before come first, then the everyday ones, then the rest A–Z.
+    static func exercises(for part: MusclePart, gym: GymInfo?, history: History, excluding: Set<String> = []) -> [ExerciseDef] {
+        let matching = ExerciseCatalog.all.filter {
+            !excluding.contains($0.id) && !ExerciseCatalog.isRetired($0.id)
+                && parts(for: $0).contains(part) && Planner.isAvailable($0, gym: gym)
+        }
+        func familiar(_ exercise: ExerciseDef) -> Bool {
+            history.hasHistory(HistoryKey.make(exerciseID: exercise.id,
+                                               equipment: Planner.equipment(for: exercise, gym: gym, history: history)))
+        }
+        let done = matching.filter(familiar)
+        let rest = matching.filter { !familiar($0) }
+        let everyday = rest.filter { !ExerciseCatalog.moreIDs.contains($0.id) }
+        let more = rest.filter { ExerciseCatalog.moreIDs.contains($0.id) }.sorted { $0.name < $1.name }
+        return done + everyday + more
     }
 
     /// For one muscle: sets per part from (exercise, set count) pairs.

@@ -13,11 +13,17 @@ struct SetTarget: Equatable {
     var reps: Int
     var lastWeight: Double?
     var lastReps: Int?
+    /// Assisted machines: the number is help, so less of it is the harder, forward step.
+    var assisted = false
 
     /// One line shown next to the set, e.g. "Last time 120 × 10 · beat it with 11".
     var beatText: String {
         guard let lastWeight, let lastReps else { return "First time: find a weight that feels right" }
         let last = lastWeight > 0 ? "\(Fmt.weight(lastWeight)) × \(lastReps)" : "\(lastReps) reps"
+        if assisted {
+            if weight < lastWeight { return "Less help than \(last) · aim for \(reps) or more" }
+            if weight > lastWeight { return "More help than \(last) · aim for \(reps)" }
+        }
         if weight > lastWeight { return "Up from \(last) · aim for \(reps) or more" }
         if weight < lastWeight { return "Lighter than \(last) · aim for \(reps)" }
         if reps > lastReps { return "Last time \(last) · beat it with \(reps)" }
@@ -44,29 +50,52 @@ struct ProgressionConfig {
 
 enum Progression {
 
-    static func suggest(sessions: [Session], range: ClosedRange<Int>, increment: Double, starterWeight: Double,
-                        bodyweight: Bool, setCount: Int? = nil, now: Date = Date(),
+    /// `start` is where the weight stack's numbers begin (2.5 on a 2.5, 7.5, 12.5 … stack), 0 for most equipment.
+    static func suggest(sessions: [Session], range: ClosedRange<Int>, increment: Double, start: Double = 0,
+                        starterWeight: Double, bodyweight: Bool, timed: Bool = false, assisted: Bool = false,
+                        setCount: Int? = nil, now: Date = Date(),
                         config: ProgressionConfig = ProgressionConfig()) -> Suggestion {
-        var suggestion = base(sessions: sessions, range: range, increment: increment, starterWeight: starterWeight,
-                              bodyweight: bodyweight, now: now, config: config)
+        var suggestion = base(sessions: sessions, range: range, increment: increment, start: start, starterWeight: starterWeight,
+                              bodyweight: bodyweight, timed: timed, assisted: assisted, now: now, config: config)
         if let setCount, setCount > 0, !suggestion.targets.isEmpty {
             var targets = Array(suggestion.targets.prefix(setCount))
             while targets.count < setCount, let last = targets.last { targets.append(last) }
             suggestion.targets = targets
         }
+        if assisted { suggestion.targets = suggestion.targets.map { var target = $0; target.assisted = true; return target } }
         return suggestion
     }
 
-    private static func base(sessions: [Session], range: ClosedRange<Int>, increment: Double, starterWeight: Double,
-                             bodyweight: Bool, now: Date, config: ProgressionConfig) -> Suggestion {
+    private static func base(sessions: [Session], range: ClosedRange<Int>, increment: Double, start: Double, starterWeight: Double,
+                             bodyweight: Bool, timed: Bool, assisted: Bool, now: Date, config: ProgressionConfig) -> Suggestion {
         let low = range.lowerBound, high = range.upperBound
+        // One or more steps harder. On assisted machines that means less help, never below none.
+        func harder(_ weight: Double, steps: Double = 1) -> Double {
+            assisted ? max(0, roundTo(weight - increment * steps, increment, start: start))
+                     : roundTo(weight + increment * steps, increment, start: start)
+        }
+        // About 10% easier. On assisted machines that means more help.
+        func easier(_ weight: Double, factor: Double) -> Double {
+            assisted ? helped(weight, factor: factor, increment: increment, start: start)
+                     : reduced(weight, factor: factor, increment: increment, start: start)
+        }
+        // Holds like the plank are counted in seconds and grow 5 seconds at a time.
+        let unit = timed ? "seconds" : "reps"
+        let step = timed ? 5 : 1
 
         guard let last = sessions.first, !last.sets.isEmpty else {
-            let weight = bodyweight ? 0 : roundTo(starterWeight, increment)
+            var weight = bodyweight ? 0 : roundTo(starterWeight, increment, start: start)
+            // A small starting guess can round to nothing on big steps: start on the lightest real weight instead.
+            if !bodyweight, starterWeight > 0, weight <= 0, increment > 0 {
+                let offset = StackGrid.offset(step: increment, start: start)
+                weight = offset > 0 ? offset : increment
+            }
             let targets = Array(repeating: SetTarget(weight: weight, reps: low), count: 3)
-            let text = bodyweight
+            let text = timed && bodyweight
+                ? "First time logging this. Hold for \(low) seconds with good form."
+                : bodyweight
                 ? "First time logging this. Aim for \(low) clean reps per set."
-                : "First time on this equipment. \(Fmt.lb(weight)) is a light starting guess: adjust until \(low) to \(high) reps feels challenging."
+                : "First time on this equipment. \(Fmt.lb(weight)) is a light starting guess: adjust until \(low) to \(high) \(unit) feels challenging."
             return Suggestion(kind: .firstTime, targets: targets, explanation: text)
         }
 
@@ -77,19 +106,25 @@ enum Progression {
         // Layoff: ease back in.
         if days >= config.layoffDays {
             let targets = last.sets.map { set -> SetTarget in
-                let weight = weightless ? set.weight : reduced(set.weight, factor: config.layoffFactor, increment: increment)
+                let weight = weightless ? set.weight : easier(set.weight, factor: config.layoffFactor)
                 return SetTarget(weight: weight, reps: clamp(set.reps, low, high), lastWeight: set.weight, lastReps: set.reps)
             }
             let text = weightless
                 ? "It has been \(days) days. Ease back in: match what you did last time."
+                : assisted
+                ? "It has been \(days) days, so today starts with a little more help, \(Fmt.lb(targets.map(\.weight).max() ?? 0)). You will be back quickly."
                 : "It has been \(days) days, so today starts about 10% lighter at \(Fmt.lb(targets.map(\.weight).max() ?? 0)). You will be back up quickly."
             return Suggestion(kind: .layoff, targets: targets, explanation: text)
         }
 
         // Body weight moves progress by reps only.
         if weightless {
-            let targets = last.sets.map { SetTarget(weight: $0.weight, reps: $0.reps + 1, lastWeight: $0.weight, lastReps: $0.reps) }
-            let text = bodyweight && last.sets.allSatisfy({ $0.reps >= high })
+            let targets = last.sets.map { SetTarget(weight: $0.weight, reps: $0.reps + step, lastWeight: $0.weight, lastReps: $0.reps) }
+            let topped = bodyweight && last.sets.allSatisfy({ $0.reps >= high })
+            let text = timed
+                ? (topped ? "You held \(high) seconds on every set. Add 5 more, or try a harder plank."
+                          : "Hold 5 seconds longer on each set than last time.")
+                : topped
                 ? "You hit \(high) reps on every set. Aim for one more, or hold a plate and tap + to add its weight."
                 : "Body weight move: aim for one more rep on each set than last time."
             return Suggestion(kind: .progress, targets: targets, explanation: text)
@@ -97,24 +132,38 @@ enum Progression {
 
         // Top of the range on every set: go up one step.
         if last.sets.allSatisfy({ $0.reps >= high }) {
+            // You marked a set as failed: make this weight solid before moving on.
+            if last.sets.contains(where: { $0.effort == .failed }) {
+                let targets = last.sets.map { SetTarget(weight: $0.weight, reps: high, lastWeight: $0.weight, lastReps: $0.reps) }
+                return Suggestion(kind: .hold, targets: targets,
+                                  explanation: "You reached \(high) reps but marked a set as failed, so today stays at \(Fmt.lb(last.topWeight)). Get \(high) clean reps on every set to move up.")
+            }
+            // Every set marked easy: two steps instead of one.
+            let steps = last.sets.allSatisfy({ $0.effort == .easy }) ? 2.0 : 1.0
             let targets = last.sets.map {
-                SetTarget(weight: roundTo($0.weight + increment, increment), reps: low, lastWeight: $0.weight, lastReps: $0.reps)
+                SetTarget(weight: harder($0.weight, steps: steps), reps: low, lastWeight: $0.weight, lastReps: $0.reps)
             }
             let newTop = targets.map(\.weight).max() ?? 0
-            return Suggestion(kind: .increase, targets: targets,
-                              explanation: "You hit \(high) reps on every set last time, so today moves up to \(Fmt.lb(newTop)). Aim for \(low) or more.")
+            let why = assisted
+                ? "You hit \(high) reps on every set last time, so today has less help: \(Fmt.lb(newTop))."
+                : steps > 1
+                ? "You hit \(high) reps on every set last time and marked them all easy, so today jumps two steps to \(Fmt.lb(newTop))."
+                : "You hit \(high) reps on every set last time, so today moves up to \(Fmt.lb(newTop))."
+            return Suggestion(kind: .increase, targets: targets, explanation: why + " Aim for \(low) or more.")
         }
 
         // Two misses in a row: hold, or back off if reps fell under the range.
         if missStreak(sessions, low: low) >= 2 {
             if last.sets.contains(where: { $0.reps < low }) {
                 let targets = last.sets.map { set -> SetTarget in
-                    let weight = reduced(set.weight, factor: config.backOffFactor, increment: increment)
+                    let weight = easier(set.weight, factor: config.backOffFactor)
                     return SetTarget(weight: weight, reps: clamp(set.reps + 2, low, high), lastWeight: set.weight, lastReps: set.reps)
                 }
                 let newTop = targets.map(\.weight).max() ?? 0
                 return Suggestion(kind: .backOff, targets: targets,
-                                  explanation: "Two tough sessions in a row at \(Fmt.lb(last.topWeight)), with reps under \(low). Dropping to \(Fmt.lb(newTop)) to rebuild, then climbing again.")
+                                  explanation: assisted
+                                  ? "Two tough sessions in a row at \(Fmt.lb(last.topWeight)), with reps under \(low). A little more help, \(Fmt.lb(newTop)), to rebuild, then less again."
+                                  : "Two tough sessions in a row at \(Fmt.lb(last.topWeight)), with reps under \(low). Dropping to \(Fmt.lb(newTop)) to rebuild, then climbing again.")
             }
             let targets = last.sets.map { SetTarget(weight: $0.weight, reps: $0.reps, lastWeight: $0.weight, lastReps: $0.reps) }
             return Suggestion(kind: .hold, targets: targets,
@@ -146,24 +195,46 @@ enum Progression {
     }
 
     /// Shown while logging: what earns the next step up.
-    static func lookAhead(weight: Double, range: ClosedRange<Int>, increment: Double, bodyweight: Bool) -> String {
+    static func lookAhead(weight: Double, range: ClosedRange<Int>, increment: Double, start: Double = 0, bodyweight: Bool) -> String {
         if weight <= 0 { return "Beat last time by one rep per set." }
-        return "Get \(range.upperBound) on every set and next time moves up to \(Fmt.lb(roundTo(weight + increment, increment)))."
+        return "Get \(range.upperBound) on every set and next time moves up to \(Fmt.lb(roundTo(weight + increment, increment, start: start)))."
     }
 
     // MARK: helpers
 
-    static func roundTo(_ value: Double, _ increment: Double) -> Double {
-        guard increment > 0 else { return value }
-        return (value / increment).rounded() * increment
+    /// The nearest real weight: a multiple of `increment`, or on a stack that starts at `start`, `start` plus a multiple.
+    /// Weight for the sets still to come after one is logged mid-workout, or nil to leave them alone.
+    /// Reaching the top of the rep range (not only going past it) means the weight is light enough
+    /// to move up one real step, so the next set is a small step forward instead of a repeat.
+    static func weightAfterTopSet(weight: Double, reps: Int, repHigh: Int, increment: Double,
+                                  start: Double = 0, isBodyweight: Bool = false, assisted: Bool = false) -> Double? {
+        guard weight > 0, !isBodyweight, increment > 0, reps >= repHigh else { return nil }
+        // Assisted machines: the number is help, so the step forward is less of it.
+        if assisted { return max(0, roundTo(weight - increment, increment, start: start)) }
+        return roundTo(weight + increment, increment, start: start)
     }
 
-    /// About `factor` of the weight, rounded down to a real step, and always at least one step lighter.
-    static func reduced(_ weight: Double, factor: Double, increment: Double) -> Double {
+    static func roundTo(_ value: Double, _ increment: Double, start: Double = 0) -> Double {
+        StackGrid.nearest(value, step: increment, start: start)
+    }
+
+    /// About `factor` of the weight, rounded to the nearest real step, and always at least one step lighter.
+    /// Rounding to the nearest step (not down) keeps a 10% cut near 10% on machines with big steps:
+    /// 130 lb on 10 lb steps becomes 120, not 110.
+    static func reduced(_ weight: Double, factor: Double, increment: Double, start: Double = 0) -> Double {
         guard weight > 0, increment > 0 else { return weight }
-        let rounded = ((weight * factor) / increment + 1e-9).rounded(.down) * increment
+        let rounded = StackGrid.nearest(weight * factor, step: increment, start: start)
         let atLeastOneStepDown = min(rounded, weight - increment)
-        return max(min(increment, weight), atLeastOneStepDown)
+        let offset = StackGrid.offset(step: increment, start: start)
+        let lightest = offset > 0 ? offset : increment
+        return max(min(lightest, weight), atLeastOneStepDown)
+    }
+
+    /// Assisted machines: about 10% more help (the weight divided by `factor`), at least one step more.
+    static func helped(_ weight: Double, factor: Double, increment: Double, start: Double = 0) -> Double {
+        guard weight > 0, increment > 0, factor > 0 else { return weight }
+        let rounded = StackGrid.nearest(weight / factor, step: increment, start: start)
+        return max(rounded, StackGrid.nearest(weight + increment, step: increment, start: start))
     }
 
     static func daysBetween(_ from: Date, _ to: Date) -> Int {

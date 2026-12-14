@@ -1,8 +1,11 @@
 import SwiftUI
 import SwiftData
+import UserNotifications
 
 @main
 struct NextUpApp: App {
+    /// Set when the saved workouts could not be opened at launch.
+    static var databaseProblem: String?
     private let container: ModelContainer
     @StateObject private var health: HealthService
     @StateObject private var rest = RestTimer.shared
@@ -13,11 +16,26 @@ struct NextUpApp: App {
         let demo = ProcessInfo.processInfo.arguments.contains("-demoData")
         let schema = Schema([Gym.self, Equipment.self, Workout.self, ExerciseEntry.self, SetEntry.self, ExercisePrefs.self,
                              CustomEquipment.self, CustomExercise.self])
-        let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: demo)
+        // iCloud sync when the app is signed with its iCloud container (your builds); otherwise on this iPhone only.
+        // Same file either way, so turning sync on or off never loses anything.
+        let synced = ModelConfiguration(schema: schema, isStoredInMemoryOnly: demo, cloudKitDatabase: demo ? .none : .automatic)
+        let local = ModelConfiguration(schema: schema, isStoredInMemoryOnly: demo, cloudKitDatabase: .none)
         do {
-            container = try ModelContainer(for: schema, configurations: [configuration])
+            do {
+                container = try ModelContainer(for: schema, configurations: [synced])
+            } catch {
+                container = try ModelContainer(for: schema, configurations: [local])
+            }
         } catch {
-            fatalError("Could not open the workout database: \(error)")
+            // Never crash on launch. The saved file is left exactly as it is (nothing is deleted),
+            // the app opens with a temporary empty database, and a message explains what happened.
+            NextUpApp.databaseProblem = "\(error)"
+            let temporary = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+            do {
+                container = try ModelContainer(for: schema, configurations: [temporary])
+            } catch {
+                fatalError("Could not open even a temporary workout database: \(error)")
+            }
         }
         Store.seedIfNeeded(ModelContext(container), demo: demo)
         // The Lock Screen card stays while a workout is in progress (even if the app was closed), else it is cleared.
@@ -30,7 +48,12 @@ struct NextUpApp: App {
         let health = HealthService()
         _health = StateObject(wrappedValue: health)
         // Apple Watch: also runs when the Watch wakes the app in the background.
-        WatchLink.shared.activate(container: container, health: health)
+        // Not while on the temporary blank database: the Watch would take it as the truth and drop its workout.
+        if NextUpApp.databaseProblem == nil {
+            WatchLink.shared.activate(container: container, health: health)
+        }
+        // Coach nudges: notes when one is opened, and keeps notifications quiet while the app is open.
+        UNUserNotificationCenter.current().delegate = CoachNotifications.shared
         // A countdown started, lengthened or skipped on the phone shows on the Watch too.
         RestTimer.shared.onChange = { WatchLink.shared.push() }
     }
@@ -42,6 +65,9 @@ struct NextUpApp: App {
                 .environmentObject(rest)
                 .preferredColorScheme(.dark)
                 .tint(Theme.volt)
+                // Text follows the iPhone's text size up to the largest standard size. The accessibility
+                // sizes beyond it broke words in half and pushed the set you are doing off the screen.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
         .modelContainer(container)
     }
@@ -53,16 +79,30 @@ struct RootView: View {
     @Query(sort: \Workout.startedAt, order: .reverse) private var workouts: [Workout]
     @State private var session: Workout?
     @State private var didResume = false
+    @State private var tab = 0
+    @State private var showDatabaseProblem = NextUpApp.databaseProblem != nil
+    /// First launch with nothing logged: a short setup (units, routine, goal, gym name).
+    @AppStorage(WelcomeView.seenKey) private var sawWelcome = false
+    private var showWelcome: Binding<Bool> {
+        Binding(get: { !sawWelcome && workouts.isEmpty && !ProcessInfo.processInfo.arguments.contains("-demoData")
+                       && NextUpApp.databaseProblem == nil },
+                set: { if !$0 { sawWelcome = true } })
+    }
 
     var body: some View {
-        TabView {
+        TabView(selection: $tab) {
             TodayView(onStart: { session = $0 })
                 .tabItem { Label("Today", systemImage: "dumbbell.fill") }
+                .tag(0)
             ProgressScreen()
                 .tabItem { Label("Progress", systemImage: "chart.line.uptrend.xyaxis") }
+                .tag(1)
             GymsView()
                 .tabItem { Label("Gyms", systemImage: "mappin.and.ellipse") }
+                .tag(2)
         }
+        // A tapped coach nudge is shown in full on Today.
+        .onReceive(CoachNotifications.shared.$opened) { card in if card != nil { tab = 0 } }
         .fullScreenCover(item: $session) { workout in
             WorkoutFlowView(workout: workout) { session = nil }
         }
@@ -76,26 +116,43 @@ struct RootView: View {
             // A finished workout reopened from the calendar: bring up its workout screen.
             if session == nil, let id { session = workouts.first { $0.id == id } }
         }
+        .sheet(isPresented: showWelcome) { WelcomeView() }
+        .alert("Your saved workouts could not be opened", isPresented: $showDatabaseProblem) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Nothing was deleted. The app is running on a temporary blank copy, so anything you log now will not be kept. Close the app fully and open it again. If this keeps happening, update the app, and contact support before deleting it.")
+        }
         .onReceive(WatchLink.shared.$closeWorkoutID) { id in
             // The Watch discarded the workout on screen: close it before it is deleted.
             if let id, session?.id == id { session = nil }
         }
         .onChange(of: watchSignature, initial: true) { _, _ in WatchLink.shared.push() }
+        // A workout started or finished, or new cardio from Apple Health: work out the coach nudges again.
+        .onChange(of: coachSignature) { _, _ in refreshCoach() }
         .task { await health.refresh() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 Task { await health.refresh() }
                 WatchLink.shared.push()
             }
+            if phase == .active || phase == .background { refreshCoach() }
         }
+    }
+
+    private var coachSignature: String {
+        "\(workouts.count)-\(workouts.first?.startedAt.timeIntervalSince1970 ?? 0)-\(workouts.first?.endedAt != nil)-\(health.cardio.count)"
+    }
+
+    private func refreshCoach() {
+        CoachNotifications.shared.refresh(workouts: workouts, cardioDates: health.cardio.map(\.date))
     }
 
     /// Changes whenever something the Watch shows has changed.
     private var watchSignature: String {
         guard let latest = workouts.first else { return "none" }
-        let sets = latest.entries.flatMap(\.sets)
+        let sets = latest.allEntries.flatMap(\.allSets)
         let weights = sets.reduce(0) { $0 + $1.weight + Double($1.reps) }
-        return "\(workouts.count)-\(latest.id)-\(latest.endedAt?.timeIntervalSince1970 ?? 0)-\(latest.entries.count)"
+        return "\(workouts.count)-\(latest.id)-\(latest.endedAt?.timeIntervalSince1970 ?? 0)-\(latest.allEntries.count)"
             + "-\(sets.count)-\(latest.completedSets.count)-\(weights)-\(RestSetting.current)"
     }
 }

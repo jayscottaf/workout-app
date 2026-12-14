@@ -4,12 +4,15 @@ import SwiftData
 /// Fix a workout after the fact: change the weight or reps of a set, or remove a set logged by mistake.
 /// When it closes, personal records are worked out again across all workouts.
 struct EditWorkoutSheet: View {
+    /// Redraws every weight when pounds or kilograms is changed in Settings.
+    @AppStorage(Units.key) private var weightUnit = WeightUnit.lb.rawValue
     let workout: Workout
 
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @State private var editing: UUID?
     @State private var changed = false
+    @State private var typingWeight: SetEntry?
 
     var body: some View {
         ScrollView {
@@ -17,10 +20,10 @@ struct EditWorkoutSheet: View {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Edit workout")
-                            .font(Theme.rounded(26))
+                            .scaledFont(26, weight: .heavy, design: .rounded)
                             .accessibilityAddTraits(.isHeader)
                         Text("Tap a set to change it.")
-                            .font(.system(size: 14))
+                            .scaledFont(14)
                             .foregroundStyle(Theme.muted)
                     }
                     Spacer()
@@ -31,7 +34,7 @@ struct EditWorkoutSheet: View {
 
                 ForEach(workout.sortedEntries) { entry in
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(entry.name).font(.system(size: 16, weight: .bold))
+                        Text(entry.name).scaledFont(16, weight: .bold)
                         ForEach(entry.completedSets) { set in
                             if editing == set.id {
                                 editor(set, entry: entry)
@@ -48,26 +51,27 @@ struct EditWorkoutSheet: View {
         }
         .screen()
         .animation(.easeOut(duration: 0.2), value: editing)
+        .modifier(TypeWeightAlert(typing: $typingWeight, onChange: { changed = true }))
         .interactiveDismissDisabled(changed)
     }
 
     private func label(_ set: SetEntry) -> String {
-        set.weight > 0 ? "\(Fmt.weight(set.weight)) lb × \(set.reps)" : "\(set.reps) reps"
+        SetCount.amount(weight: set.weight, count: set.reps, timed: set.isTimed)
     }
 
     private func row(_ set: SetEntry) -> some View {
         Button { editing = set.id } label: {
             HStack(spacing: 14) {
                 Text("\(set.index + 1)")
-                    .font(.system(size: 13, weight: .bold))
+                    .scaledFont(13, weight: .bold)
                     .foregroundStyle(Theme.muted)
                     .frame(width: 22, alignment: .leading)
                 Text(label(set))
-                    .font(Theme.rounded(19, .bold))
+                    .scaledFont(19, weight: .bold, design: .rounded)
                     .monospacedDigit()
                 Spacer(minLength: 0)
                 Image(systemName: "pencil")
-                    .font(.system(size: 14, weight: .bold))
+                    .scaledFont(14, weight: .bold)
                     .foregroundStyle(Theme.muted)
             }
             .padding(.horizontal, 14)
@@ -84,13 +88,17 @@ struct EditWorkoutSheet: View {
     private func editor(_ set: SetEntry, entry: ExerciseEntry) -> some View {
         VStack(spacing: 10) {
             HStack(spacing: 8) {
-                stepper(value: set.weight <= 0 ? "BW" : Fmt.weight(set.weight), unit: set.weight <= 0 ? "body weight" : "lb",
+                stepper(value: set.weight <= 0 ? "BW" : Fmt.weight(set.weight), unit: set.weight <= 0 ? "body weight" : Units.symbol,
                         lessLabel: "Lower weight", moreLabel: "Raise weight",
-                        less: { set.weight = max(0, set.weight - entry.increment) },
-                        more: { set.weight += entry.increment })
-                stepper(value: "\(set.reps)", unit: "reps", lessLabel: "One fewer rep", moreLabel: "One more rep",
-                        less: { set.reps = max(1, set.reps - 1) },
-                        more: { set.reps += 1 })
+                        less: { set.weight = entry.lighter(set.weight) },
+                        more: { set.weight = entry.heavier(set.weight) },
+                        type: TypeWeightAlert.label(set.weight),
+                        onType: { typingWeight = set })
+                stepper(value: "\(set.reps)", unit: set.isTimed ? "sec" : "reps",
+                        lessLabel: set.isTimed ? "5 seconds less" : "One fewer rep",
+                        moreLabel: set.isTimed ? "5 seconds more" : "One more rep",
+                        less: { set.reps = set.isTimed ? max(5, set.reps - 5) : max(1, set.reps - 1) },
+                        more: { set.reps += set.isTimed ? 5 : 1 })
             }
             HStack(spacing: 8) {
                 if workout.completedSets.count > 1 {
@@ -110,26 +118,29 @@ struct EditWorkoutSheet: View {
     }
 
     private func stepper(value: String, unit: String, lessLabel: String, moreLabel: String,
-                         less: @escaping () -> Void, more: @escaping () -> Void) -> some View {
+                         less: @escaping () -> Void, more: @escaping () -> Void,
+                         type typeLabel: String? = nil, onType: (() -> Void)? = nil) -> some View {
         HStack(spacing: 0) {
-            CircleIconButton(systemName: "minus", label: lessLabel, fill: Theme.line) {
+            CircleIconButton(systemName: "minus", label: lessLabel, fill: Theme.line, repeats: true) {
                 less()
                 changed = true
                 Haptics.tap()
             }
-            VStack(spacing: 0) {
-                Text(value)
-                    .font(Theme.rounded(26))
-                    .monospacedDigit()
-                    .minimumScaleFactor(0.6)
-                    .lineLimit(1)
-                Text(unit)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.muted)
-                    .lineLimit(1)
+            TypeableValue(label: typeLabel, onType: onType) {
+                VStack(spacing: 0) {
+                    Text(value)
+                        .scaledFont(26, weight: .heavy, design: .rounded)
+                        .monospacedDigit()
+                        .minimumScaleFactor(0.6)
+                        .lineLimit(1)
+                    Text(unit)
+                        .scaledFont(12, weight: .semibold)
+                        .foregroundStyle(Theme.muted)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: .infinity)
-            CircleIconButton(systemName: "plus", label: moreLabel, fill: Theme.line) {
+            CircleIconButton(systemName: "plus", label: moreLabel, fill: Theme.line, repeats: true) {
                 more()
                 changed = true
                 Haptics.tap()

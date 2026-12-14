@@ -49,7 +49,7 @@ final class WalkthroughTests: XCTestCase {
         app.buttons["logSet"].tap()
         XCTAssertTrue(app.staticTexts["REST"].waitForExistence(timeout: 5))
         shot("04-rest-timer")
-        app.buttons["Skip rest"].tap()
+        app.endRest()
         app.buttons["logSet"].tap()
 
         // Finish early: summary explains the session in plain language.
@@ -150,7 +150,7 @@ final class WalkthroughTests: XCTestCase {
         app.buttons["logSet"].tap()
 
         // The gym now lists the new machine.
-        app.buttons["Skip rest"].tap()
+        app.endRest()
         app.buttons["addMenu"].tap()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Equipment at'")).firstMatch.tap()
         // It is at the end of a long list.
@@ -188,8 +188,10 @@ final class WalkthroughTests: XCTestCase {
         if app.menuItems["Select All"].waitForExistence(timeout: 2) { app.menuItems["Select All"].tap() }
         name.typeText("Arms")
         app.buttons["addToDay"].tap()
-        XCTAssertTrue(app.staticTexts["Dumbbell curl"].waitForExistence(timeout: 5))
-        app.staticTexts["Dumbbell curl"].tap()
+        search(app, "dumbell curl")
+        XCTAssertTrue(app.buttons["add-db_curl"].waitForExistence(timeout: 5))
+        shot("17a-search-typo")
+        app.buttons["add-db_curl"].tap()
         XCTAssertTrue(app.buttons["addToDay"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Dumbbell curl"].exists)
         shot("17-day-editor")
@@ -215,10 +217,21 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 30))
         app.buttons["Settings"].tap()
 
+        // The row is far down a lazy form, so it only exists once scrolled to. Let the sheet settle first.
+        sleep(1)
         let custom = app.buttons["customList"]
-        for _ in 0..<6 where !custom.isHittable { app.swipeUp() }
-        custom.tap()
-        app.buttons["Create an exercise"].tap()
+        // A tap during scroll momentum can be swallowed: scroll to the row, let it settle, tap,
+        // and try again (up to three times) until the list opens.
+        let create = app.buttons["Create an exercise"]
+        for _ in 0..<3 where !create.exists {
+            // Same scroll as before (isHittable can stay false for this row even when it is on screen).
+            for _ in 0..<6 where !custom.isHittable { app.swipeUp() }
+            sleep(1)
+            if custom.exists { custom.tap() }
+            _ = create.waitForExistence(timeout: 4)
+        }
+        XCTAssertTrue(create.waitForExistence(timeout: 5))
+        create.tap()
         let name = app.textFields["exerciseName"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap()
@@ -258,8 +271,9 @@ final class WalkthroughTests: XCTestCase {
         // Add an exercise for equipment this gym does not have ticked yet: it is ticked and added.
         app.buttons["addMenu"].tap()
         app.buttons["Add an exercise"].tap()
+        search(app, "ez preacher")
         let preacher = app.buttons["addNew-ez_preacher"]
-        for _ in 0..<8 where !preacher.isHittable { app.swipeUp() }
+        XCTAssertTrue(preacher.waitForExistence(timeout: 5))
         shot("22-add-unticked")
         preacher.tap()
         XCTAssertTrue(app.staticTexts["EZ-bar preacher curl"].waitForExistence(timeout: 10))
@@ -278,7 +292,7 @@ final class WalkthroughTests: XCTestCase {
             app.buttons["startWorkout"].tap()
             XCTAssertTrue(app.buttons["logSet"].waitForExistence(timeout: 10))
             app.buttons["logSet"].tap()
-            app.buttons["Skip rest"].tap()
+            app.endRest()
             app.buttons["finishWorkout"].tap()
             let confirm = app.buttons["Finish workout"]
             if confirm.waitForExistence(timeout: 3) { confirm.tap() }
@@ -321,7 +335,10 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(app.buttons["logSet"].waitForExistence(timeout: 10))
         let form = app.buttons["formToggle"]
         for _ in 0..<4 where !form.isHittable { app.swipeUp() }
+        sleep(1) // let the scroll settle so the tap lands on the toggle
         form.tap()
+        // A tap during scroll momentum can be swallowed; one more try before failing.
+        if !app.buttons["watchYouTube"].waitForExistence(timeout: 3) { form.tap() }
         XCTAssertTrue(app.buttons["watchYouTube"].waitForExistence(timeout: 5))
         shot("31-form-tips")
 
@@ -329,9 +346,9 @@ final class WalkthroughTests: XCTestCase {
         app.swipeDown()
         app.buttons["addMenu"].tap()
         app.buttons["Add an exercise"].tap()
+        search(app, "chest press machine")
         let press = app.buttons["add-machine_chest_press"]
         XCTAssertTrue(press.waitForExistence(timeout: 5))
-        for _ in 0..<6 where !press.isHittable { app.swipeUp() }
         XCTAssertTrue(press.label.contains("Same job as"), press.label)
         shot("32-add-sheet-warning")
         press.tap()
@@ -339,7 +356,7 @@ final class WalkthroughTests: XCTestCase {
         shot("33-overlap-card")
 
         app.buttons["logSet"].tap()
-        app.buttons["Skip rest"].tap()
+        app.endRest()
         app.buttons["finishWorkout"].tap()
         let confirm = app.buttons["Finish workout"]
         if confirm.waitForExistence(timeout: 3) { confirm.tap() }
@@ -358,16 +375,33 @@ final class WalkthroughTests: XCTestCase {
         shot("35-still-to-hit")
     }
 
-    /// Back & biceps has two rows: the heads-up, tap-to-open tags, Edit today, Undo and Keep both.
+    /// Back & biceps pairs a seated cable row with a one-arm dumbbell row: different enough, so no heads-up,
+    /// and Edit today says how they differ. Adding a barbell row (same job as the dumbbell row) brings the
+    /// heads-up and Keep both back. Also: tap-to-open tags and Undo.
     @MainActor
     func testEditTodayAndKeepBoth() {
         let app = XCUIApplication()
         app.launchArguments = ["-demoData"]
         app.launch()
+        // Demo workouts start fresh, but "Keep both" persists across launches.
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 30))
+        app.buttons["Settings"].tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        let reset = app.buttons["resetKeptPairs"]
+        for _ in 0..<6 {
+            if reset.exists && reset.isHittable { break }
+            app.swipeUp()
+        }
+        if reset.exists {
+            reset.tap()
+            XCTAssertTrue(reset.waitForNonExistence(timeout: 5))
+        }
+        app.navigationBars["Settings"].buttons["Done"].tap()
         XCTAssertTrue(app.buttons["startWorkout"].waitForExistence(timeout: 30))
         app.buttons["Do a different day instead"].tap()
         app.buttons["Back & biceps"].tap()
-        XCTAssertTrue(app.otherElements["planOverlap"].waitForExistence(timeout: 5) || app.buttons["keepBoth"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["editToday"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["keepBoth"].exists)
 
         app.buttons["tag-biceps"].tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Brachialis'")).firstMatch.waitForExistence(timeout: 5))
@@ -376,19 +410,94 @@ final class WalkthroughTests: XCTestCase {
         app.buttons["editToday"].tap()
         let row = app.buttons["todayRow-db_row"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.label.contains("Pairs well with Seated cable row"), row.label)
         shot("41-edit-today")
         row.swipeLeft()
         app.buttons["Delete"].tap()
         app.buttons["todayDone"].tap()
         XCTAssertTrue(app.buttons["undoToday"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["keepBoth"].exists)
         shot("42-changed-for-today")
-
         app.buttons["undoToday"].tap()
+
+        app.buttons["editToday"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "Undo should restore the dumbbell row")
+        XCTAssertTrue(app.buttons["todayAdd"].waitForExistence(timeout: 5))
+        app.buttons["todayAdd"].tap()
+        search(app, "barbell row")
+        let barbellRow = app.buttons["add-bb_row"]
+        XCTAssertTrue(barbellRow.waitForExistence(timeout: 5))
+        XCTAssertTrue(barbellRow.label.contains("Same job as"), barbellRow.label)
+        barbellRow.tap()
+        app.buttons["todayDone"].tap()
         XCTAssertTrue(app.buttons["keepBoth"].waitForExistence(timeout: 5))
+        shot("43-same-job")
         app.buttons["keepBoth"].tap()
         XCTAssertFalse(app.buttons["keepBoth"].waitForExistence(timeout: 2))
-        shot("43-kept-both")
+        shot("44-kept-both")
+    }
+
+    /// Screen polish: the workout screen, rest timer and Today, at the normal text size and
+    /// at a large accessibility text size. CI also runs this on the smallest iPhone it has.
+    @MainActor
+    func testScreenPolish() {
+        for (label, size) in [("normal", ""), ("large-text", "UICTContentSizeCategoryAccessibilityL")] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-demoData"] + (size.isEmpty ? [] : ["-UIPreferredContentSizeCategoryName", size])
+            app.launch()
+            XCTAssertTrue(app.buttons["startWorkout"].waitForExistence(timeout: 30))
+            shot("50-\(label)-today")
+            app.swipeUp()
+            shot("51-\(label)-today-scrolled")
+            app.swipeDown()
+
+            app.buttons["startWorkout"].tap()
+            XCTAssertTrue(app.buttons["logSet"].waitForExistence(timeout: 10))
+            shot("52-\(label)-logging")
+            app.buttons["logSet"].tap()
+            XCTAssertTrue(app.staticTexts["REST"].waitForExistence(timeout: 5))
+            shot("53-\(label)-rest")
+            app.endRest()
+            // A few sets in: the current set should still be near the top.
+            for _ in 0..<2 where app.buttons["logSet"].waitForExistence(timeout: 3) {
+                app.buttons["logSet"].tap()
+                if app.buttons["setRest"].waitForExistence(timeout: 3) { app.endRest() }
+            }
+            sleep(1) // let the rest timer finish sliding away
+            shot("54-\(label)-later-set")
+            app.terminate()
+        }
+    }
+
+    /// The library: open a muscle group, then search.
+    @MainActor
+    func testExerciseLibrary() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demoData"]
+        app.launch()
+        XCTAssertTrue(app.buttons["startWorkout"].waitForExistence(timeout: 30))
+        app.buttons["startWorkout"].tap()
+        XCTAssertTrue(app.buttons["logSet"].waitForExistence(timeout: 10))
+        app.buttons["addMenu"].tap()
+        app.buttons["Add an exercise"].tap()
+        XCTAssertTrue(app.textFields["exerciseSearch"].waitForExistence(timeout: 5))
+        shot("60-library-home")
+        app.buttons["group-legs"].tap()
+        XCTAssertTrue(app.buttons["filter-Machine"].waitForExistence(timeout: 5))
+        shot("61-library-legs")
+        app.buttons["filter-Machine"].tap()
+        shot("62-library-legs-machines")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        search(app, "lat pull down")
+        XCTAssertTrue(app.buttons["add-lat_pulldown"].waitForExistence(timeout: 5))
+        shot("63-library-search")
+    }
+
+    @MainActor
+    private func search(_ app: XCUIApplication, _ text: String) {
+        let field = app.textFields["exerciseSearch"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText(text)
     }
 
     private func shot(_ name: String) {
@@ -396,5 +505,21 @@ final class WalkthroughTests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+}
+
+extension XCUIApplication {
+    /// Ends the rest countdown early: Set rest on the rest bar, then End rest now.
+    /// The first tap can land while the rest bar is still sliding up, so it tries up to three times.
+    func endRest() {
+        let setRest = buttons["setRest"]
+        XCTAssertTrue(setRest.waitForExistence(timeout: 5))
+        let end = buttons["End rest now"]
+        for _ in 0..<3 where !end.exists {
+            setRest.tap()
+            _ = end.waitForExistence(timeout: 2)
+        }
+        XCTAssertTrue(end.exists)
+        end.tap()
     }
 }

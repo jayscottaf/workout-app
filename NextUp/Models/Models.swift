@@ -8,7 +8,10 @@ final class Gym {
     var id: UUID = UUID()
     var name: String = ""
     var createdAt: Date = Date()
-    @Relationship(deleteRule: .cascade, inverse: \Equipment.gym) var equipment: [Equipment] = []
+    /// Optional because iCloud sync requires it.
+    @Relationship(deleteRule: .cascade, inverse: \Equipment.gym) var equipment: [Equipment]? = []
+    var allEquipment: [Equipment] { equipment ?? [] }
+    var items: [Equipment] { allEquipment.filter { $0.disabledAt == nil } }
 
     init(name: String) {
         self.id = UUID()
@@ -16,7 +19,7 @@ final class Gym {
         self.createdAt = Date()
     }
 
-    var sortedEquipment: [Equipment] { equipment.sorted { $0.createdAt < $1.createdAt } }
+    var sortedEquipment: [Equipment] { items.sorted { $0.createdAt < $1.createdAt } }
 
     var info: GymInfo {
         GymInfo(id: id, name: name, equipment: sortedEquipment.map(\.info))
@@ -31,6 +34,15 @@ final class Equipment {
     /// The real jump between weights on this piece of equipment, in pounds.
     var increment: Double = 5
     var createdAt: Date = Date()
+    /// Your settings for this machine at this gym, like "Seat 4, back pad 2".
+    var notes: String = ""
+    /// What the bar weighs on this Smith machine, in pounds. nil means the usual 25 lb.
+    var barWeight: Double?
+    /// Where this weight stack's numbers begin, in pounds, when they are not multiples of the step
+    /// (2.5 for a stack marked 2.5, 7.5, 12.5 …). nil means the usual 0.
+    var stackStart: Double?
+    /// Disabled equipment keeps its identity and settings. Existing records start enabled.
+    var disabledAt: Date?
     var gym: Gym?
 
     init(typeID: String, name: String, increment: Double) {
@@ -42,7 +54,11 @@ final class Equipment {
     }
 
     var type: EquipmentType? { EquipmentCatalog.type(typeID) }
-    var info: EquipmentInfo { EquipmentInfo(id: id, typeID: typeID, name: name, increment: increment) }
+    var info: EquipmentInfo { EquipmentInfo(id: id, typeID: typeID, name: name, increment: increment, start: stackStart ?? 0) }
+    /// The bar on this Smith machine, in pounds: the one you set, else the usual 25 lb.
+    var smithBar: Double { barWeight ?? Plates.smithBarWeight }
+    /// Where this stack starts within one step (2.5 on a 2.5, 7.5, 12.5 … stack), 0 for the usual one.
+    var stackOffset: Double { StackGrid.offset(step: increment, start: stackStart ?? 0) }
 }
 
 @Model
@@ -58,7 +74,9 @@ final class Workout {
     var gymID: UUID?
     var gymName: String = ""
     var savedToHealth: Bool = false
-    @Relationship(deleteRule: .cascade, inverse: \ExerciseEntry.workout) var entries: [ExerciseEntry] = []
+    /// Optional because iCloud sync requires it; read it through `allEntries`.
+    @Relationship(deleteRule: .cascade, inverse: \ExerciseEntry.workout) var entries: [ExerciseEntry]? = []
+    var allEntries: [ExerciseEntry] { entries ?? [] }
 
     init(day: DayType?, isQuick: Bool, gymID: UUID?, gymName: String, startedAt: Date = Date()) {
         self.id = UUID()
@@ -76,8 +94,14 @@ final class Workout {
         if let title = day?.title, !title.isEmpty { return title }
         return "Workout"
     }
-    var sortedEntries: [ExerciseEntry] { entries.sorted { $0.order < $1.order } }
-    var completedSets: [SetEntry] { entries.flatMap(\.completedSets) }
+    var sortedEntries: [ExerciseEntry] { allEntries.sorted { $0.order < $1.order } }
+
+    /// The other exercise in `entry`'s superset, if it is in one.
+    func partner(of entry: ExerciseEntry) -> ExerciseEntry? {
+        guard let group = entry.supersetID else { return nil }
+        return sortedEntries.first { $0.id != entry.id && $0.supersetID == group }
+    }
+    var completedSets: [SetEntry] { allEntries.flatMap(\.completedSets) }
     var durationMinutes: Int { Int(((endedAt ?? Date()).timeIntervalSince(startedAt) / 60).rounded()) }
     var totalVolume: Double { completedSets.reduce(0) { $0 + $1.weight * Double($1.reps) } }
     var prSets: [SetEntry] { completedSets.filter { $0.prKindRaw != nil } }
@@ -87,7 +111,7 @@ final class Workout {
         let upcoming = entry.flatMap { e in e.nextSet.map { (e, $0) } }
             ?? sortedEntries.first { !$0.isDone }.flatMap { other in other.nextSet.map { (other, $0) } }
         guard let (nextEntry, set) = upcoming else { return "" }
-        let amount = set.weight > 0 ? "\(Fmt.weight(set.weight)) lb × \(set.reps)" : "\(set.reps) reps"
+        let amount = SetCount.amount(weight: set.weight, count: set.reps, timed: nextEntry.isTimed)
         return "Next: \(nextEntry.name) · \(amount)"
     }
 
@@ -110,11 +134,21 @@ final class ExerciseEntry {
     var repLow: Int = 8
     var repHigh: Int = 12
     var increment: Double = 5
+    /// Where today's weight stack starts (2.5 on a 2.5, 7.5, 12.5 … stack), in pounds. nil means 0.
+    var stackStart: Double?
+    /// What the bar weighs on the Smith machine used today, in pounds, when it is not the usual one.
+    var barWeight: Double?
     var restSeconds: Int = 90
     /// Plain-language reason for today's targets.
     var explanation: String = ""
     var kindRaw: String = ""
-    @Relationship(deleteRule: .cascade, inverse: \SetEntry.entry) var sets: [SetEntry] = []
+    /// Exercises with the same id are a superset: you alternate their sets and rest after each round.
+    var supersetID: UUID?
+    /// Added by you on top of the routine; comes back next time on this day at this gym if you did it.
+    var isExtra: Bool = false
+    /// Optional because iCloud sync requires it; read it through `allSets`.
+    @Relationship(deleteRule: .cascade, inverse: \SetEntry.entry) var sets: [SetEntry]? = []
+    var allSets: [SetEntry] { sets ?? [] }
     var workout: Workout?
 
     init(exerciseID: String, order: Int) {
@@ -127,21 +161,31 @@ final class ExerciseEntry {
     var name: String { exercise?.name ?? exerciseID }
     var range: ClosedRange<Int> { repLow...max(repLow, repHigh) }
     var isBodyweight: Bool { exercise?.isBodyweight ?? false }
+    /// A hold like the plank: each set's reps are seconds.
+    var isTimed: Bool { exercise?.isTimed ?? false }
     /// The bar weight when this exercise is loaded with plates (0 for a plate-loaded machine), else nil.
     var plateBar: Double? {
         guard let exercise else { return nil }
-        if let bar = Plates.bar(forEquipment: exercise.equipment) { return bar }
+        if let bar = Plates.bar(forEquipment: exercise.equipment) {
+            return exercise.equipment == "smith" ? (barWeight ?? bar) : bar
+        }
         // A plate-loaded machine you added yourself.
         return exercise.equipment.hasPrefix(CustomEquipment.prefix) && exercise.equipmentType.loading == CustomEquipment.plateLoading ? 0 : nil
     }
-    var sortedSets: [SetEntry] { sets.sorted { $0.index < $1.index } }
+    /// Where today's stack starts, 0 when it is the usual 5, 10, 15.
+    var start: Double { stackStart ?? 0 }
+    /// One step lighter or heavier, landing on the stack's real weights.
+    func lighter(_ weight: Double) -> Double { StackGrid.down(weight, step: increment, start: start) }
+    func heavier(_ weight: Double) -> Double { StackGrid.up(weight, step: increment, start: start) }
+    var sortedSets: [SetEntry] { allSets.sorted { $0.index < $1.index } }
     var completedSets: [SetEntry] { sortedSets.filter { $0.completedAt != nil } }
     var nextSet: SetEntry? { sortedSets.first { $0.completedAt == nil } }
-    var isDone: Bool { !sets.isEmpty && nextSet == nil }
+    var isDone: Bool { !allSets.isEmpty && nextSet == nil }
 
     var record: EntryRecord {
         EntryRecord(exerciseID: exerciseID, historyKey: historyKey, slotID: slotID,
-                    sets: completedSets.map { SetRecord(weight: $0.weight, reps: $0.reps, isPR: $0.prKindRaw != nil) })
+                    sets: completedSets.map { SetRecord(weight: $0.weight, reps: $0.reps, isPR: $0.prKindRaw != nil, effort: $0.effort) },
+                    isExtra: isExtra)
     }
 }
 
@@ -157,7 +201,11 @@ final class SetEntry {
     var lastReps: Int?
     var completedAt: Date?
     var prKindRaw: String?
+    /// "easy", "hard" or "failed" when you said how the set felt.
+    var effortRaw: String?
     var entry: ExerciseEntry?
+    /// Seconds, not reps (a plank).
+    var isTimed: Bool { entry?.isTimed ?? false }
 
     init(index: Int, target: SetTarget) {
         self.id = UUID()
@@ -172,6 +220,10 @@ final class SetEntry {
 
     var target: SetTarget { SetTarget(weight: targetWeight, reps: targetReps, lastWeight: lastWeight, lastReps: lastReps) }
     var prKind: PRKind? { prKindRaw.flatMap { PRKind(rawValue: $0) } }
+    var effort: Effort? {
+        get { effortRaw.flatMap { Effort(rawValue: $0) } }
+        set { effortRaw = newValue?.rawValue }
+    }
 
     /// Did this set beat the same set last time?
     var beatLastTime: Bool {
@@ -186,11 +238,15 @@ final class ExercisePrefs {
     var exerciseID: String = ""
     var repLow: Int = 8
     var repHigh: Int = 12
+    /// The rest countdown you chose for this exercise from the rest timer, in seconds. 0 means none: use the default.
+    /// A row made only for this has repLow 0, so it changes no rep range.
+    var restSeconds: Int = 0
 
-    init(exerciseID: String, repLow: Int, repHigh: Int) {
+    init(exerciseID: String, repLow: Int, repHigh: Int, restSeconds: Int = 0) {
         self.exerciseID = exerciseID
         self.repLow = repLow
         self.repHigh = repHigh
+        self.restSeconds = restSeconds
     }
 }
 

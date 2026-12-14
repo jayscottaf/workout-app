@@ -35,7 +35,8 @@ struct TodayEditSheet: View {
                         NavigationLink {
                             swapList(for: index)
                         } label: {
-                            row(item, overlap: Overlap.find(item.exercise, among: items.prefix(index).map(\.exercise), kept: kept))
+                            row(item, overlap: Overlap.find(item.exercise, among: items.prefix(index).map(\.exercise), kept: kept),
+                                pairing: ExerciseStyle.pairing(item.exercise, among: items.prefix(index).map(\.exercise))?.text)
                         }
                         .accessibilityIdentifier("todayRow-\(item.exercise.id)")
                     }
@@ -79,14 +80,16 @@ struct TodayEditSheet: View {
             }
             .sheet(isPresented: $adding) {
                 AddExerciseSheet(gym: gym, excluded: Set(items.map(\.exercise.id)), current: items.map(\.exercise.id)) { exercise in
-                    items.append(plan(exercise, slotID: nil))
+                    var added = plan(exercise, slotID: nil)
+                    added.isExtra = true
+                    items.append(added)
                     adding = false
                 }
             }
         }
     }
 
-    private func row(_ item: PlannedExercise, overlap: Overlap?) -> some View {
+    private func row(_ item: PlannedExercise, overlap: Overlap?, pairing: String?) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(item.exercise.name)
             Text("\(item.exercise.muscle.title) · \(item.exercise.equipmentType.name)")
@@ -102,6 +105,11 @@ struct TodayEditSheet: View {
                 .font(.footnote.weight(.semibold))
                 .buttonStyle(.borderless)
                 .accessibilityIdentifier("todayKeepBoth")
+            } else if let pairing {
+                Label(pairing, systemImage: "arrow.left.arrow.right")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("todayPairing")
             }
         }
         .padding(.vertical, 2)
@@ -113,7 +121,11 @@ struct TodayEditSheet: View {
         let taken = Set(items.map(\.exercise.id))
         return TodaySwapList(current: current.exercise, gymName: gym?.name,
                              options: Planner.swapOptions(for: current.exercise, gym: gym?.info, history: history, excluding: taken)) { picked in
-            if items.indices.contains(index) { items[index] = plan(picked, slotID: current.slotID) }
+            if items.indices.contains(index) {
+                var swapped = plan(picked, slotID: current.slotID)
+                swapped.isExtra = current.isExtra
+                items[index] = swapped
+            }
         }
     }
 

@@ -57,12 +57,45 @@ final class MuscleTests: XCTestCase {
     }
 
     func testKeptPairIsNotFlagged() {
-        let raw = Overlap.keeping("db_row", "cable_row", in: "")
+        let raw = Overlap.keeping("db_row", "bb_row", in: "")
         let kept = Overlap.keptPairs(raw)
-        XCTAssertTrue(kept.contains(Overlap.pairKey("cable_row", "db_row")))
-        XCTAssertNil(Overlap.find(ex("db_row"), among: [ex("cable_row")], kept: kept))
-        XCTAssertNotNil(Overlap.find(ex("db_row"), among: [ex("cable_row")]))
-        XCTAssertEqual(Overlap.firstPair([ex("lat_pulldown"), ex("cable_row"), ex("db_row")])?.exercise.id, "db_row")
+        XCTAssertTrue(kept.contains(Overlap.pairKey("bb_row", "db_row")))
+        XCTAssertNil(Overlap.find(ex("db_row"), among: [ex("bb_row")], kept: kept))
+        XCTAssertNotNil(Overlap.find(ex("db_row"), among: [ex("bb_row")]))
+        XCTAssertEqual(Overlap.firstPair([ex("lat_pulldown"), ex("bb_row"), ex("db_row")])?.exercise.id, "db_row")
+    }
+
+    func testDifferentPositionOfTheSameMovementIsNotFlagged() {
+        let pairs = [("bb_curl", "ez_preacher"), ("bb_curl", "incline_db_curl"), ("cable_row", "bb_row"),
+                     ("pushdown", "db_kickback"), ("skullcrusher", "db_overhead_ext"), ("seated_calf", "calf_raise_machine"),
+                     ("leg_press", "bb_squat"), ("seated_leg_curl", "lying_leg_curl"), ("face_pull", "reverse_pec_deck"),
+                     ("lateral_raise", "cable_lateral"), ("hammer_curl", "reverse_curl"), ("cable_fly_low", "pec_deck")]
+        for (a, b) in pairs {
+            XCTAssertNil(Overlap.find(ex(a), among: [ex(b)]), "\(a) + \(b)")
+            XCTAssertNotNil(ExerciseStyle.difference(ex(a), ex(b)), "\(a) + \(b)")
+        }
+    }
+
+    func testTrueDuplicatesAreStillFlagged() {
+        let pairs = [("bb_curl", "db_curl"), ("ez_preacher", "db_preacher"), ("bb_row", "tbar_row"), ("cable_row", "machine_row"),
+                     ("db_bench", "bb_bench"), ("rope_pushdown", "pushdown"), ("leg_press", "narrow_leg_press"), ("bb_squat", "front_squat")]
+        for (a, b) in pairs { XCTAssertNotNil(Overlap.find(ex(a), among: [ex(b)]), "\(a) + \(b)") }
+        XCTAssertEqual(Overlap.find(ex("db_curl"), among: [ex("bb_curl")])?.message, "Same job as Barbell curl: both standing curls for biceps.")
+    }
+
+    func testPairingSaysHowTheyDiffer() {
+        let text = ExerciseStyle.pairing(ex("ez_preacher"), among: [ex("bench_dip"), ex("bb_curl")])?.text
+        XCTAssertEqual(text, "Pairs well with Barbell curl. This one: arm braced in front, no swinging, hardest near the bottom; "
+                       + "more short head and brachialis. Barbell curl: arms at your sides, heaviest weight, hardest mid-range; works both biceps heads evenly.")
+        XCTAssertNil(ExerciseStyle.pairing(ex("db_curl"), among: [ex("bb_curl")]))
+    }
+
+    func testEveryStyleIsAKnownExerciseWithADescription() {
+        for (id, style) in ExerciseStyle.styles {
+            guard let exercise = ExerciseCatalog.exercise(id) else { return XCTFail("unknown \(id)") }
+            XCTAssertNotNil(ExerciseStyle.infos["\(exercise.pattern)/\(style)"], id)
+            XCTAssertNotNil(ExerciseStyle.infos["\(exercise.pattern)/main"], id)
+        }
     }
 
     func testChestDayBreakdown() {
@@ -112,5 +145,23 @@ final class MuscleTests: XCTestCase {
         for exercise in ExerciseCatalog.builtIn {
             XCTAssertFalse(FormTips.tips(for: exercise.id).isEmpty, exercise.id)
         }
+    }
+
+    func testExercisesForAMissedPartAreWhatTheGymHasDoneOnesFirst() {
+        let brachialis = MusclePart(muscle: .biceps, name: "Brachialis")
+        let gym = GymInfo(id: UUID(), name: "Gym", equipment: [EquipmentInfo(id: UUID(), typeID: "cable", name: "Cable", increment: 5)])
+        let options = MuscleParts.exercises(for: brachialis, gym: gym, history: History([]))
+        XCTAssertFalse(options.isEmpty)
+        XCTAssertTrue(options.allSatisfy { MuscleParts.parts(for: $0).contains(brachialis) && Planner.isAvailable($0, gym: gym) })
+        XCTAssertTrue(options.contains { $0.id == "rope_hammer" })
+        // Already in today's list: left out.
+        XCTAssertFalse(MuscleParts.exercises(for: brachialis, gym: gym, history: History([]), excluding: ["rope_hammer"])
+            .contains { $0.id == "rope_hammer" })
+        // One you have done comes first.
+        let done = EntryRecord(exerciseID: "cable_reverse_curl", historyKey: "cable_reverse_curl", slotID: nil,
+                               sets: [SetRecord(weight: 25, reps: 12)])
+        let history = History([WorkoutRecord(date: Date(), day: nil, gymID: nil, entries: [done])])
+        let ranked = MuscleParts.exercises(for: brachialis, gym: nil, history: history)
+        XCTAssertEqual(ranked.first?.id, "cable_reverse_curl")
     }
 }

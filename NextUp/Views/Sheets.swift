@@ -10,6 +10,7 @@ struct SwapSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
+    @State private var showAll = false
 
     var body: some View {
         let current = entry.exercise
@@ -20,30 +21,39 @@ struct SwapSheet: View {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Swap \(entry.name.lowercased())")
-                        .font(Theme.rounded(26))
+                        .scaledFont(26, weight: .heavy, design: .rounded)
                         .accessibilityAddTraits(.isHeader)
                     Text("Same muscles, using what \(gym?.name ?? "this gym") has. Tap one and keep going.")
-                        .font(.system(size: 14))
+                        .scaledFont(14)
                         .foregroundStyle(Theme.muted)
+                }
+
+                if let current {
+                    let recent = Planner.recentlyUsed(history: history, gym: gym?.info, group: current.muscle.group,
+                                                      excluding: [current.id], limit: 4)
+                    if !recent.isEmpty {
+                        RecentlyUsedSection(recent: recent, gym: gym, current: [], onPick: onPick)
+                    }
                 }
 
                 if options.isEmpty {
                     Text("Nothing equivalent is set up for this gym. Add more equipment under Gyms.")
-                        .font(.system(size: 15))
+                        .scaledFont(15)
                         .foregroundStyle(Theme.muted)
                         .card(color: Theme.surface2)
                 }
 
                 VStack(spacing: 8) {
-                    ForEach(options, id: \.exercise.id) { option in
+                    // The closest eight; the rest of the library on request.
+                    ForEach(showAll ? options : Array(options.prefix(8)), id: \.exercise.id) { option in
                         Button { onPick(option.exercise) } label: {
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 3) {
                                     HStack(spacing: 8) {
-                                        Text(option.exercise.name).font(.system(size: 17, weight: .bold))
+                                        Text(option.exercise.name).scaledFont(17, weight: .bold)
                                         if option.isBestMatch {
                                             Text("BEST MATCH")
-                                                .font(.system(size: 11, weight: .heavy))
+                                                .scaledFont(11, weight: .heavy)
                                                 .foregroundStyle(Theme.onVolt)
                                                 .padding(.horizontal, 6)
                                                 .padding(.vertical, 2)
@@ -51,13 +61,13 @@ struct SwapSheet: View {
                                         }
                                     }
                                     Text(option.detail)
-                                        .font(.system(size: 13))
+                                        .scaledFont(13)
                                         .foregroundStyle(Theme.muted)
                                         .multilineTextAlignment(.leading)
                                 }
                                 Spacer(minLength: 0)
                                 Image(systemName: "chevron.right")
-                                    .font(.system(size: 14, weight: .heavy))
+                                    .scaledFont(14, weight: .heavy)
                                     .foregroundStyle(option.isBestMatch ? Theme.volt : Theme.muted)
                             }
                             .padding(.horizontal, 16)
@@ -72,6 +82,13 @@ struct SwapSheet: View {
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("swap-\(option.exercise.id)")
                     }
+                    if !showAll, options.count > 8 {
+                        Button("Show \(options.count - 8) more") { showAll = true }
+                            .scaledFont(14, weight: .semibold)
+                            .foregroundStyle(Theme.volt)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .accessibilityIdentifier("moreSwaps")
+                    }
                 }
 
                 if !missing.isEmpty {
@@ -85,9 +102,9 @@ struct SwapSheet: View {
                             } label: {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(exercise.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
+                                        Text(exercise.name).scaledFont(15, weight: .semibold).foregroundStyle(Theme.text)
                                         Text("Tap to add \(exercise.equipmentType.name.lowercased()) to this gym and use it")
-                                            .font(.system(size: 13))
+                                            .scaledFont(13)
                                             .foregroundStyle(Theme.muted)
                                             .multilineTextAlignment(.leading)
                                     }
@@ -107,7 +124,7 @@ struct SwapSheet: View {
                 }
 
                 Text("Your choice is remembered for this gym, so it is offered here next time too.")
-                    .font(.system(size: 13))
+                    .scaledFont(13)
                     .foregroundStyle(Theme.muted)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .multilineTextAlignment(.center)
@@ -122,121 +139,6 @@ struct SwapSheet: View {
     }
 }
 
-/// Pick any exercise this gym can do, grouped by muscle group.
-struct AddExerciseSheet: View {
-    let gym: Gym?
-    let excluded: Set<String>
-    /// Exercises already in the workout or day, in order, to warn about ones that do the same job.
-    var current: [String] = []
-    let onPick: (ExerciseDef) -> Void
-    @AppStorage("keptPairs") private var keptPairs = ""
-    @State private var creating = false
-    @Environment(\.modelContext) private var context
-
-    var body: some View {
-        let info = gym?.info
-        let already = current.compactMap { ExerciseCatalog.exercise($0) }
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Text("Add an exercise")
-                    .font(Theme.rounded(26))
-                    .accessibilityAddTraits(.isHeader)
-                Button { creating = true } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Create your own").font(.system(size: 16, weight: .semibold))
-                            Text("Not on the list? Add it once and it stays.")
-                                .font(.system(size: 13))
-                                .foregroundStyle(Theme.muted)
-                        }
-                        Spacer()
-                        Image(systemName: "square.and.pencil").foregroundStyle(Theme.volt)
-                    }
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 56)
-                    .background(Theme.surface2, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("createExercise")
-                ForEach(MuscleGroup.allCases, id: \.self) { group in
-                    let all = ExerciseCatalog.all.filter { $0.muscle.group == group && !excluded.contains($0.id) }
-                    let exercises = all.filter { Planner.isAvailable($0, gym: info) }
-                    let unticked = all.filter { !Planner.isAvailable($0, gym: info) }
-                    if !all.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            CapsLabel(group.title)
-                            VStack(spacing: 0) {
-                                ForEach(exercises) { exercise in
-                                    Button { onPick(exercise) } label: {
-                                        HStack {
-                                            VStack(alignment: .leading, spacing: 2) {
-                                                Text(exercise.name).font(.system(size: 16, weight: .semibold))
-                                                Text("\(exercise.muscle.title) · \(exercise.equipmentType.name)")
-                                                    .font(.system(size: 13))
-                                                    .foregroundStyle(Theme.muted)
-                                                if let overlap = Overlap.find(exercise, among: already, kept: Overlap.keptPairs(keptPairs)) {
-                                                    Label(overlap.message, systemImage: "exclamationmark.2")
-                                                        .font(.system(size: 13))
-                                                        .foregroundStyle(Theme.amber)
-                                                        .fixedSize(horizontal: false, vertical: true)
-                                                }
-                                            }
-                                            Spacer()
-                                            Image(systemName: "plus").foregroundStyle(Theme.volt)
-                                        }
-                                        .padding(.horizontal, 16)
-                                        .padding(.vertical, 6)
-                                        .frame(minHeight: 56)
-                                        .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityIdentifier("add-\(exercise.id)")
-                                }
-                                // Equipment not ticked at this gym yet: picking one ticks it here and adds the exercise.
-                                ForEach(unticked) { exercise in
-                                    Button {
-                                        if let gym { Store.setHas(exercise.equipmentType, true, gym: gym, context: context) }
-                                        onPick(exercise)
-                                    } label: {
-                                        HStack {
-                                            VStack(alignment: .leading, spacing: 2) {
-                                                Text(exercise.name).font(.system(size: 16, weight: .semibold))
-                                                    .foregroundStyle(Theme.text.opacity(0.75))
-                                                Text("\(exercise.equipmentType.name) · not ticked here yet, tap to add")
-                                                    .font(.system(size: 13))
-                                                    .foregroundStyle(Theme.muted)
-                                            }
-                                            Spacer()
-                                            Image(systemName: "plus.circle").foregroundStyle(Theme.muted)
-                                        }
-                                        .padding(.horizontal, 16)
-                                        .frame(minHeight: 56)
-                                        .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityIdentifier("addNew-\(exercise.id)")
-                                }
-                            }
-                            .background(Theme.surface2, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                        }
-                    }
-                }
-            }
-            .padding(20)
-            .padding(.top, 8)
-        }
-        .foregroundStyle(Theme.text)
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Theme.surface)
-        .sheet(isPresented: $creating) {
-            CreateExerciseSheet(gym: gym) { exercise in
-                creating = false
-                onPick(exercise)
-            }
-        }
-    }
-}
 
 /// Weekly goal, abs frequency, Apple Health and rep ranges.
 struct SettingsView: View {
@@ -245,23 +147,32 @@ struct SettingsView: View {
     @EnvironmentObject private var health: HealthService
     @Query private var prefs: [ExercisePrefs]
     @AppStorage("weeklyGoal") private var weeklyGoal = 3
+    @AppStorage(CardioSetting.key) private var cardioCounts = true
     @AppStorage("absEveryDays") private var absEveryDays = 3
     @AppStorage(RestSetting.key) private var restSeconds = 0
+    @AppStorage(Units.key) private var unitRaw = WeightUnit.lb.rawValue
+    @AppStorage(LifterProfile.sexKey) private var sexRaw = LifterSex.unspecified.rawValue
 
     @AppStorage("keptPairs") private var keptPairs = ""
+    @AppStorage(CoachSetting.enabledKey) private var coachEnabled = false
+    @AppStorage(CoachSetting.timeKey) private var coachMinute = CoachSetting.defaultTime
+    @State private var coachBlocked = false
+    @Query(sort: \Workout.startedAt, order: .reverse) private var workouts: [Workout]
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
                     Stepper("Weekly goal: \(weeklyGoal) workout\(weeklyGoal == 1 ? "" : "s")", value: $weeklyGoal, in: 1...7)
+                    Toggle("Cardio counts toward the goal", isOn: $cardioCounts)
+                        .accessibilityIdentifier("cardioCounts")
                     Stepper("Offer abs every \(absEveryDays) day\(absEveryDays == 1 ? "" : "s")", value: $absEveryDays, in: 1...14)
                     NavigationLink("Days and exercises") { RoutineEditor() }
                         .accessibilityIdentifier("routine")
                 } header: {
                     Text("Routine")
                 } footer: {
-                    Text("Days and exercises is where you rename days, add or remove them, change what each one starts with, or switch to a ready-made routine. Your streak counts weeks where you reach the weekly goal, not individual days.")
+                    Text("Days and exercises is where you rename days, add or remove them, change what each one starts with, or switch to a ready-made routine. Your streak counts weeks where you reach the weekly goal, not individual days. With cardio counting, each day with a run, ride or other cardio workout in Apple Health counts as one workout.")
                 }
 
                 Section {
@@ -276,16 +187,50 @@ struct SettingsView: View {
                 } header: {
                     Text("Rest timer")
                 } footer: {
-                    Text(restSeconds == 0
+                    Text((restSeconds == 0
                          ? "Automatic: 2:00 after big lifts like presses and squats, 1:15 after smaller ones, 1:00 in the 20 minute version."
-                         : "Every rest countdown starts at \(RestSetting.label(restSeconds)). You can still add 15 seconds or skip during a workout.")
+                         : "Every rest countdown starts at \(RestSetting.label(restSeconds)).")
+                         + " To give one exercise its own rest, tap Set rest on the timer during a workout. That exercise keeps its time from then on.")
+                }
+
+                coachSection
+
+                Section {
+                    Picker("Weights in", selection: Binding(
+                        get: { WeightUnit(rawValue: unitRaw) ?? .lb },
+                        set: { unit in
+                            Store.switchUnit(to: unit, context: context)
+                            unitRaw = unit.rawValue
+                            WatchLink.shared.push()
+                        })) {
+                        Text("Pounds (lb)").tag(WeightUnit.lb)
+                        Text("Kilograms (kg)").tag(WeightUnit.kg)
+                    }
+                    .accessibilityIdentifier("weightUnit")
+                } header: {
+                    Text("Units")
+                } footer: {
+                    Text("Changes how weights are shown and typed, the plates you load (20 kg bar and kilogram plates) and the weight steps (5 lb becomes 2.5 kg). Your logged workouts are not changed.")
+                }
+
+                Section {
+                    Picker("Sex", selection: $sexRaw) {
+                        ForEach(LifterSex.allCases, id: \.self) { sex in
+                            Text(sex.title).tag(sex.rawValue)
+                        }
+                    }
+                    .accessibilityIdentifier("lifterSex")
+                } header: {
+                    Text("Starting weights")
+                } footer: {
+                    Text("Optional. Only used for the light first guess on an exercise you have never logged: with Female picked, it starts lighter. Exercises you have logged go by your own sets. Kept on this iPhone only.")
                 }
 
                 Section {
                     if health.connected {
                         Label("Connected", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.volt)
                         if let weight = health.bodyWeight {
-                            LabeledContent("Body weight", value: "\(String(format: "%.1f", weight)) lb")
+                            LabeledContent("Body weight", value: Fmt.lb(weight))
                         }
                     } else if health.isAvailable {
                         Button("Connect Apple Health") { Task { await health.connect() } }
@@ -298,7 +243,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Apple Health")
                 } footer: {
-                    Text("Reads your runs, walks and body weight. Saves each lifting session as a strength workout.")
+                    Text("Reads your cardio workouts (runs, walks, rides, elliptical, stairs, hikes and more) and body weight. Saves each lifting session as a strength workout.")
                 }
 
                 Section {
@@ -323,9 +268,13 @@ struct SettingsView: View {
                     }
                 }
 
+                ExportSection()
+
                 Section {
                     LabeledContent("Version", value: Self.versionText)
                         .accessibilityIdentifier("appVersion")
+                    Link("Privacy policy", destination: Self.privacyPolicyURL)
+                        .accessibilityIdentifier("privacyPolicy")
                 }
             }
             .navigationTitle("Settings")
@@ -338,6 +287,56 @@ struct SettingsView: View {
 }
 
 extension SettingsView {
+    @ViewBuilder
+    var coachSection: some View {
+        Section {
+            Toggle("Coach nudges", isOn: Binding(
+                get: { coachEnabled },
+                set: { on in
+                    guard on else {
+                        CoachNotifications.shared.setEnabled(false)
+                        return
+                    }
+                    Task {
+                        let allowed = await CoachNotifications.shared.requestPermission()
+                        coachBlocked = !allowed
+                        CoachNotifications.shared.setEnabled(allowed)
+                        refreshCoach()
+                    }
+                }))
+                .accessibilityIdentifier("coachNudges")
+            if coachEnabled {
+                DatePicker("Time", selection: Binding(
+                    get: { Calendar.current.date(bySettingHour: coachMinute / 60, minute: coachMinute % 60, second: 0, of: Date()) ?? Date() },
+                    set: { date in
+                        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+                        coachMinute = (parts.hour ?? 17) * 60 + (parts.minute ?? 30)
+                        refreshCoach()
+                    }), displayedComponents: .hourAndMinute)
+                Button("Send a sample now") {
+                    CoachNotifications.shared.sendSample(workouts: workouts, cardioDates: health.cardio.map(\.date))
+                }
+                .accessibilityIdentifier("coachSample")
+            }
+            if coachBlocked {
+                Text("Notifications are turned off for Next Up. Turn them on in the iPhone Settings app under Notifications, then try again.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("Coach")
+        } footer: {
+            Text("A short, encouraging note when you've gone a day or so longer than usual without training: a record to beat, how last time went, your streak, or a quick pep talk. At most one a day, at the time you pick. If a few go by without a workout, they space out and then stop until you train again. Everything stays on this iPhone.")
+        }
+    }
+
+    private func refreshCoach() {
+        CoachNotifications.shared.refresh(workouts: workouts, cardioDates: health.cardio.map(\.date))
+    }
+
+    /// The published privacy policy (a Google Site; the text is in docs/privacy.md). Also goes in App Store Connect.
+    static let privacyPolicyURL = URL(string: "https://sites.google.com/view/next-up-privacy-policy")!
+
     /// "1.0 (build 12)", matching the version and build TestFlight shows.
     static var versionText: String {
         let info = Bundle.main.infoDictionary

@@ -7,6 +7,21 @@ struct SetRecord: Equatable {
     var weight: Double
     var reps: Int
     var isPR: Bool = false
+    /// How the set felt, if you said (optional, press and hold a logged set).
+    var effort: Effort? = nil
+}
+
+/// How a logged set felt. Optional: logging stays one tap.
+enum Effort: String, CaseIterable, Codable {
+    case easy, hard, failed
+
+    var title: String {
+        switch self {
+        case .easy: return "Easy"
+        case .hard: return "Hard"
+        case .failed: return "Failed a rep"
+        }
+    }
 }
 
 struct EntryRecord {
@@ -15,6 +30,8 @@ struct EntryRecord {
     var historyKey: String
     var slotID: String?
     var sets: [SetRecord]
+    /// Added by you on top of the routine (see `PlannedExercise.isExtra`).
+    var isExtra = false
 }
 
 struct WorkoutRecord {
@@ -47,6 +64,8 @@ struct EquipmentInfo: Hashable {
     var typeID: String
     var name: String
     var increment: Double
+    /// Where the weight stack's numbers begin (2.5 on a 2.5, 7.5, 12.5 … stack), 0 for most.
+    var start: Double = 0
 
     var type: EquipmentType? { EquipmentCatalog.type(typeID) }
 }
@@ -117,6 +136,13 @@ struct History {
             }
         }
         return result
+    }
+
+    /// Exercises you added and did the last time you did this day at this gym, in order.
+    /// Not doing one (or removing it) that time means it stops coming back.
+    func lastExtras(dayID: String, gymID: UUID?) -> [String] {
+        guard let last = workouts.first(where: { $0.day?.id == dayID && $0.gymID == gymID && $0.totalSets > 0 }) else { return [] }
+        return last.entries.filter { $0.isExtra && !$0.sets.isEmpty }.map(\.exerciseID)
     }
 
     /// What was done most recently for a routine slot at a given gym (so a swap sticks per gym).

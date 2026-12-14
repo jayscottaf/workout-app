@@ -15,6 +15,8 @@ struct WatchSnapshot: Codable, Equatable {
     var restOverride: Int = 0
     /// The rest countdown, so the phone and the Watch show the same one.
     var rest: WatchRest? = nil
+    /// Pounds or kilograms, as chosen on the phone (nil from an older iPhone app: pounds).
+    var unit: WeightUnit? = nil
     var sentAt: Date = Date()
 }
 
@@ -59,6 +61,8 @@ struct WatchEntry: Codable, Equatable, Identifiable {
     var isBodyweight: Bool
     /// The bar weight when this exercise is loaded with plates (0 for a plate-loaded machine), else nil.
     var bar: Double? = nil
+    /// Where the weight stack's numbers begin (2.5 on a 2.5, 7.5, 12.5 … stack), else nil.
+    var stackStart: Double? = nil
     var sets: [WatchSet]
 
     var nextSet: WatchSet? { sets.first { !$0.done } }

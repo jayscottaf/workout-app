@@ -99,30 +99,58 @@ struct WeekStatus: Equatable {
     /// Weeks in a row that reached the goal. The current week counts once it is reached,
     /// and an unfinished current week never breaks the streak.
     var streak: Int
+    /// This week's lifting sessions and cardio days. `thisWeek` is their sum when cardio counts.
+    var lifts: Int = 0
+    var cardio: Int = 0
+    /// The longest run of weeks in a row that reached the goal, ever (the current streak included).
+    /// When a streak ends, this is what's left to beat.
+    var best: Int = 0
 
     var goalReached: Bool { thisWeek >= goal }
     var remaining: Int { max(0, goal - thisWeek) }
 }
 
 enum Streak {
-    static func status(dates: [Date], goal: Int, now: Date = Date(), calendar: Calendar = .current) -> WeekStatus {
+    /// `cardioDates` are cardio workouts from Apple Health. Each day with cardio counts once,
+    /// whatever else happened that day, so two walks in a day don't count twice.
+    static func status(dates: [Date], cardioDates: [Date] = [], goal: Int, now: Date = Date(),
+                       calendar: Calendar = .current) -> WeekStatus {
         let goal = max(1, goal)
         guard let thisWeekStart = calendar.dateInterval(of: .weekOfYear, for: now)?.start else {
             return WeekStatus(thisWeek: 0, goal: goal, streak: 0)
         }
-        var counts: [Date: Int] = [:]
+        var lifts: [Date: Int] = [:]
         for date in dates {
-            if let start = calendar.dateInterval(of: .weekOfYear, for: date)?.start { counts[start, default: 0] += 1 }
+            if let start = calendar.dateInterval(of: .weekOfYear, for: date)?.start { lifts[start, default: 0] += 1 }
         }
-        let thisWeek = counts[thisWeekStart] ?? 0
+        var cardio: [Date: Int] = [:]
+        for day in Set(cardioDates.map { calendar.startOfDay(for: $0) }) {
+            if let start = calendar.dateInterval(of: .weekOfYear, for: day)?.start { cardio[start, default: 0] += 1 }
+        }
+        func total(_ week: Date) -> Int { (lifts[week] ?? 0) + (cardio[week] ?? 0) }
+        let thisWeek = total(thisWeekStart)
         var streak = thisWeek >= goal ? 1 : 0
         var cursor = thisWeekStart
-        while let previous = calendar.date(byAdding: .weekOfYear, value: -1, to: cursor),
-              (counts[previous] ?? 0) >= goal {
+        while let previous = calendar.date(byAdding: .weekOfYear, value: -1, to: cursor), total(previous) >= goal {
             streak += 1
             cursor = previous
         }
-        return WeekStatus(thisWeek: thisWeek, goal: goal, streak: streak)
+        // Longest run of goal weeks: walk every reached week, oldest first, counting weeks that follow on.
+        var best = streak
+        var run = 0
+        var previousWeek: Date?
+        let reached = Set(lifts.keys).union(cardio.keys).filter { total($0) >= goal && $0 <= thisWeekStart }.sorted()
+        for week in reached {
+            if let previousWeek, calendar.date(byAdding: .weekOfYear, value: 1, to: previousWeek) == week {
+                run += 1
+            } else {
+                run = 1
+            }
+            best = max(best, run)
+            previousWeek = week
+        }
+        return WeekStatus(thisWeek: thisWeek, goal: goal, streak: streak,
+                          lifts: lifts[thisWeekStart] ?? 0, cardio: cardio[thisWeekStart] ?? 0, best: best)
     }
 }
 
@@ -144,11 +172,11 @@ struct MonthlyRecap {
         var lines: [String] = []
         if workouts > 0 {
             lines.append("You lifted \(workouts) time\(workouts == 1 ? "" : "s") for \(sets) sets in total.")
-            lines.append("That is \(Int(volume).formatted()) lb moved.")
+            lines.append("That is \(Int(Units.shown(volume)).formatted()) \(Units.symbol) moved.")
         }
         if records > 0 { lines.append("You set \(records) personal record\(records == 1 ? "" : "s").") }
         if let bestGain, bestGain.gain >= 1 {
-            lines.append("Biggest gain: \(bestGain.name), up about \(Int(bestGain.gain.rounded())) lb in estimated strength.")
+            lines.append("Biggest gain: \(bestGain.name), up about \(Int(Units.shown(bestGain.gain).rounded())) \(Units.symbol) in estimated strength.")
         }
         if let topGroup { lines.append("Most-trained area: \(topGroup.title.lowercased()).") }
         if cardioSessions > 0 {

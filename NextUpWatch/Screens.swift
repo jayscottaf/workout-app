@@ -178,12 +178,12 @@ struct LogPage: View {
 
             HStack(spacing: 6) {
                 box(value: weight <= 0 ? "BW" : Look.weight(weight),
-                    unit: weight <= 0 ? "body" : "lb · ±\(Look.weight(step(entry)))", active: focus == .weight)
+                    unit: weight <= 0 ? "body" : "\(Units.symbol) · ±\(Look.weight(step(entry)))", active: focus == .weight)
                     .focusable()
                     .focused($focus, equals: .weight)
                     .digitalCrownRotation($crown, from: 0, through: 1500, by: step(entry),
                                           sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: true)
-                    .accessibilityLabel(weight <= 0 ? "Body weight" : "\(Look.weight(weight)) pounds")
+                    .accessibilityLabel(weight <= 0 ? "Body weight" : "\(Look.weight(weight)) \(Units.spoken)")
                     .accessibilityHint("Turn the crown to change the weight")
                 box(value: "\(Int(reps))", unit: "reps", active: focus == .reps)
                     .focusable()
@@ -240,19 +240,21 @@ struct LogPage: View {
         }
         .onChange(of: crown) { _, value in
             // The crown can stop between steps (127.3): always show and log a real weight.
-            weight = Self.snap(value, to: step(entry))
+            weight = Self.snap(value, to: step(entry), start: entry.stackStart ?? 0)
         }
         .onChange(of: entry.increment) { _, _ in
-            weight = Self.snap(weight, to: step(entry))
+            weight = Self.snap(weight, to: step(entry), start: entry.stackStart ?? 0)
             crown = weight
         }
     }
 
     private func step(_ entry: WatchEntry) -> Double { max(entry.increment, 0.5) }
 
-    static func snap(_ value: Double, to step: Double) -> Double {
+    /// The real weight nearest the crown: a multiple of the step, or on a stack that starts at `start` (2.5, 7.5 …).
+    static func snap(_ value: Double, to step: Double, start: Double = 0) -> Double {
         guard step > 0 else { return value }
-        return max(0, (value / step).rounded() * step)
+        if value <= 0 { return 0 }
+        return max(0, StackGrid.nearest(value, step: step, start: start))
     }
 
     private func box(value: String, unit: String, active: Bool) -> some View {
@@ -313,7 +315,7 @@ struct LogPage: View {
         }
     }
 
-    private static let steps: [Double] = [2.5, 5, 10]
+    private static var steps: [Double] { Units.stepChoices() }
 
     /// Opened from the top line: weight steps and Later for this exercise, every exercise, and Add.
     private var exerciseList: some View {
@@ -337,7 +339,7 @@ struct LogPage: View {
                                                 .background(chosen ? Look.volt : Look.surface2, in: Capsule())
                                         }
                                         .buttonStyle(.plain)
-                                        .accessibilityLabel("\(Look.weight(value)) pound steps\(chosen ? ", chosen" : "")")
+                                        .accessibilityLabel("\(Look.weight(value)) \(Units.isKg ? "kilogram" : "pound") steps\(chosen ? ", chosen" : "")")
                                     }
                                 }
                             }
@@ -481,10 +483,13 @@ struct RestView: View {
                 Button("+15 s") { rest.add(seconds: 15) }
                     .buttonStyle(PillStyle(fill: Look.surface2, foreground: .white, height: 36))
                     .accessibilityLabel("Add 15 seconds of rest")
-                Button("Skip") { rest.stop() }
-                    .buttonStyle(PillStyle(height: 36))
-                    .doubleTapToPress()
-                    .accessibilityLabel("Skip rest")
+                // Ends the rest early so you can start the next set.
+                Button { rest.stop() } label: {
+                    Text("Start set").lineLimit(1).minimumScaleFactor(0.7)
+                }
+                .buttonStyle(PillStyle(height: 36))
+                .doubleTapToPress()
+                .accessibilityLabel("Start next set")
             }
         }
     }

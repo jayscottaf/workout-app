@@ -108,7 +108,8 @@ final class WatchModel: NSObject, ObservableObject {
         if current.active?.setsLeft == 0 {
             rest.stop()
         } else {
-            rest.start(seconds: current.restOverride > 0 ? current.restOverride : entry.restSeconds)
+            // The phone sends each exercise's rest with Settings and Set rest already applied.
+            rest.start(seconds: entry.restSeconds)
         }
     }
 
@@ -262,6 +263,8 @@ final class WatchModel: NSObject, ObservableObject {
 
     private func apply(_ incoming: WatchSnapshot) {
         if let current = snapshot, incoming.sentAt < current.sentAt { return }
+        // Show weights in the unit chosen on the phone.
+        Units.current = incoming.unit ?? .lb
         var next = incoming
         // Keep sets logged here that the phone has not heard about yet.
         if let active = next.active {

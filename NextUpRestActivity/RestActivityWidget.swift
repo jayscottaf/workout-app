@@ -34,8 +34,8 @@ struct RestActivityWidget: Widget {
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     Countdown(state: context.state, isOver: context.isStale || !context.state.isResting)
-                        .font(.system(size: 28, weight: .heavy, design: .rounded))
-                        .frame(maxWidth: 90, alignment: .trailing)
+                        .font(.system(size: context.state.showsWorkoutTime ? 22 : 28, weight: .heavy, design: .rounded))
+                        .frame(maxWidth: context.state.showsWorkoutTime ? 116 : 90, alignment: .trailing)
                         .padding(.trailing, 4)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
@@ -56,9 +56,9 @@ struct RestActivityWidget: Widget {
                 Image(systemName: context.state.isResting ? "timer" : "dumbbell.fill").foregroundStyle(Look.volt)
             } compactTrailing: {
                 Countdown(state: context.state, isOver: context.isStale || !context.state.isResting)
-                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .font(.system(size: context.state.showsWorkoutTime ? 12 : 14, weight: .bold, design: .rounded))
                     .foregroundStyle(Look.volt)
-                    .frame(maxWidth: 44)
+                    .frame(maxWidth: context.state.showsWorkoutTime ? 52 : 44)
             } minimal: {
                 Image(systemName: context.state.isResting ? "timer" : "dumbbell.fill").foregroundStyle(Look.volt)
             }
@@ -68,14 +68,24 @@ struct RestActivityWidget: Widget {
 
 extension RestActivityAttributes.ContentState {
     var isResting: Bool { resting ?? true }
+    /// Between sets the activity counts the workout up, which passes an hour ("1:11:53"), so it needs
+    /// a smaller size than the rest countdown ("1:27") to stay on one line.
+    var showsWorkoutTime: Bool { !isResting && workoutStart != nil }
 }
 
 /// "1:27" counting down while resting, "Go" once rest is over, and the workout time counting up between sets.
+/// Always one line: past an hour the workout time shrinks to fit rather than wrapping its last digit.
 private struct Countdown: View {
     let state: RestActivityAttributes.ContentState
     let isOver: Bool
 
     var body: some View {
+        label
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+    }
+
+    @ViewBuilder private var label: some View {
         if !state.isResting, let start = state.workoutStart {
             Text(start, style: .timer)
                 .monospacedDigit()
@@ -111,15 +121,16 @@ private struct LockScreenView: View {
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 0) {
                     Countdown(state: state, isOver: isOver)
-                        .font(.system(size: 40, weight: .heavy, design: .rounded))
+                        .font(.system(size: state.showsWorkoutTime ? 34 : 40, weight: .heavy, design: .rounded))
                         .foregroundStyle(.white)
-                        .frame(maxWidth: 140, alignment: .trailing)
-                    if !state.isResting, state.workoutStart != nil {
+                        .frame(maxWidth: state.showsWorkoutTime ? 170 : 140, alignment: .trailing)
+                    if state.showsWorkoutTime {
                         Text("workout time")
                             .font(.system(size: 12))
                             .foregroundStyle(Look.muted)
                     }
                 }
+                .layoutPriority(1)
             }
             if !isOver {
                 ProgressView(timerInterval: state.startDate...state.endDate, countsDown: true,

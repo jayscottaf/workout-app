@@ -383,6 +383,20 @@ final class WalkthroughTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-demoData"]
         app.launch()
+        // Demo workouts start fresh, but "Keep both" persists across launches.
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 30))
+        app.buttons["Settings"].tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        let reset = app.buttons["resetKeptPairs"]
+        for _ in 0..<6 {
+            if reset.exists && reset.isHittable { break }
+            app.swipeUp()
+        }
+        if reset.exists {
+            reset.tap()
+            XCTAssertTrue(reset.waitForNonExistence(timeout: 5))
+        }
+        app.navigationBars["Settings"].buttons["Done"].tap()
         XCTAssertTrue(app.buttons["startWorkout"].waitForExistence(timeout: 30))
         app.buttons["Do a different day instead"].tap()
         app.buttons["Back & biceps"].tap()
@@ -406,6 +420,7 @@ final class WalkthroughTests: XCTestCase {
         app.buttons["undoToday"].tap()
 
         app.buttons["editToday"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "Undo should restore the dumbbell row")
         XCTAssertTrue(app.buttons["todayAdd"].waitForExistence(timeout: 5))
         app.buttons["todayAdd"].tap()
         search(app, "barbell row")

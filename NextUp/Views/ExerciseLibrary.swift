@@ -2,8 +2,7 @@ import SwiftUI
 import SwiftData
 
 /// The exercise library. Opens short: search at the top, then your recent exercises and one tile per
-/// muscle group. A group opens a short list you can narrow by equipment, showing what this gym has
-/// unless you ask for everything. The full A–Z list is one tap further, for when you want it.
+/// muscle group. All stations are searchable, even before their first use at this gym.
 struct AddExerciseSheet: View {
     let gym: Gym?
     let excluded: Set<String>
@@ -124,7 +123,7 @@ struct AddExerciseSheet: View {
         return VStack(alignment: .leading, spacing: 8) {
             CapsLabel("For your \(name)")
             if options.isEmpty {
-                Text(gym.map { "Nothing ticked at \($0.name) works the \(name). Search or browse below." }
+                Text(gym.map { "No saved equipment at \($0.name) works the \(name). Search or browse below." }
                      ?? "Nothing works the \(name) yet. Search or browse below.")
                     .scaledFont(14)
                     .foregroundStyle(Theme.muted)
@@ -155,12 +154,8 @@ struct AddExerciseSheet: View {
                     .accessibilityIdentifier("createExercise")
             }
         } else {
-            let info = gym?.info
-            // What this gym has first, then the rest.
-            let history = Store.history(workouts)
-            let here = found.filter { Planner.isAvailable($0, gym: info, history: history) }
-            let elsewhere = found.filter { !Planner.isAvailable($0, gym: info, history: history) }
-            LibraryRows(exercises: Array((here + elsewhere).prefix(40)), gym: gym, current: current, onPick: onPick, history: history)
+            // Keep exact name matches ahead of related exercises even at a brand new gym.
+            LibraryRows(exercises: found, gym: gym, current: current, onPick: onPick, history: Store.history(workouts))
         }
     }
 }
@@ -196,7 +191,6 @@ struct LibraryListView: View {
     let current: [String]
     let onPick: (ExerciseDef) -> Void
     @State private var filter: EquipmentFilter = .all
-    @State private var onlyHere = true
     @Query(sort: \Workout.startedAt, order: .reverse) private var workouts: [Workout]
 
     var body: some View {
@@ -205,7 +199,7 @@ struct LibraryListView: View {
         let chips = EquipmentFilter.allCases.filter { chip in chip == .all || inGroup.contains { chip.matches($0) } }
         let history = Store.history(workouts)
         let sorted = inGroup
-            .filter { filter.matches($0) && (!onlyHere || gym == nil || Planner.isAvailable($0, gym: info, history: history)) }
+            .filter { filter.matches($0) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
@@ -227,15 +221,8 @@ struct LibraryListView: View {
                         }
                     }
                 }
-                if let gym {
-                    Toggle("Only what \(gym.name) has", isOn: $onlyHere)
-                        .scaledFont(14, weight: .semibold)
-                        .tint(Theme.volt)
-                        .accessibilityIdentifier("onlyHere")
-                }
                 if sorted.isEmpty {
-                    Text(onlyHere && gym != nil ? "Nothing here matches. Turn off \u{201C}Only what this gym has\u{201D} to see more."
-                                                 : "Nothing matches this filter.")
+                    Text("Nothing matches this filter. Try All.")
                         .scaledFont(14)
                         .foregroundStyle(Theme.muted)
                 } else {
@@ -250,7 +237,7 @@ struct LibraryListView: View {
     }
 }
 
-/// Exercise rows. Ones whose equipment isn't ticked at this gym say so; picking one ticks it here.
+/// All exercises can be selected. Save a new station on first use.
 struct LibraryRows: View {
     let exercises: [ExerciseDef]
     let gym: Gym?
@@ -278,9 +265,8 @@ struct LibraryRows: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(exercise.name)
                                 .scaledFont(16, weight: .semibold)
-                                .foregroundStyle(available ? Theme.text : Theme.text.opacity(0.75))
-                            Text(details[exercise.id] ?? (available ? "\(exercise.muscle.title) · \(exercise.equipmentType.name)"
-                                                       : "\(exercise.equipmentType.name) · tap to add here"))
+                                .foregroundStyle(Theme.text)
+                            Text(details[exercise.id] ?? "\(exercise.muscle.title) · \(exercise.equipmentType.name)")
                                 .scaledFont(13)
                                 .foregroundStyle(Theme.muted)
                             if details[exercise.id] != nil && exercise.pattern == "back_ext" {
@@ -288,12 +274,12 @@ struct LibraryRows: View {
                                     .scaledFont(13, weight: .semibold)
                                     .foregroundStyle(Theme.volt)
                             }
-                            if available, let overlap = Overlap.find(exercise, among: already, kept: Overlap.keptPairs(keptPairs)) {
+                            if let overlap = Overlap.find(exercise, among: already, kept: Overlap.keptPairs(keptPairs)) {
                                 Label(overlap.message, systemImage: "exclamationmark.2")
                                     .scaledFont(13)
                                     .foregroundStyle(Theme.amber)
                                     .fixedSize(horizontal: false, vertical: true)
-                            } else if available, let pairing = ExerciseStyle.pairing(exercise, among: already) {
+                            } else if let pairing = ExerciseStyle.pairing(exercise, among: already) {
                                 Label(pairing.text, systemImage: "arrow.left.arrow.right")
                                     .scaledFont(13)
                                     .foregroundStyle(Theme.muted)
@@ -301,8 +287,8 @@ struct LibraryRows: View {
                             }
                         }
                         Spacer()
-                        Image(systemName: available ? "plus" : "plus.circle")
-                            .foregroundStyle(available ? Theme.volt : Theme.muted)
+                        Image(systemName: "plus")
+                            .foregroundStyle(Theme.volt)
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 6)

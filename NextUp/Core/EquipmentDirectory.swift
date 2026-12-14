@@ -51,6 +51,32 @@ enum EquipmentDirectory {
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
+    struct Usage: Hashable {
+        let typeID: String
+        let group: MuscleGroup?
+    }
+
+    /// A station can serve several groups. A calf raise should not become a recent shrug.
+    static func recentTypes(_ latest: [Usage: Date], group: MuscleGroup?) -> [String] {
+        latest.filter { group == nil || $0.key.group == group }
+            .sorted { $0.value == $1.value ? $0.key.typeID < $1.key.typeID : $0.value > $1.value }
+            .map { $0.key.typeID }
+    }
+
+    /// Search preserves relevance. When browsing, promote at most three distinct matching types.
+    static func sections(_ matches: [EquipmentType], recentIDs: [String], query: String)
+        -> (recent: [EquipmentType], other: [EquipmentType]) {
+        guard query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return ([], matches) }
+        var seen = Set<String>()
+        var recent: [EquipmentType] = []
+        for id in recentIDs {
+            guard let type = matches.first(where: { $0.id == id }), seen.insert(id).inserted else { continue }
+            recent.append(type)
+            if recent.count == 3 { break }
+        }
+        return (recent, matches.filter { !seen.contains($0.id) })
+    }
+
     /// Name matches precede synonyms, exercise names and muscle groups. Within
     /// each section ordering is always alphabetical, regardless of insertion date.
     static func matching(_ query: String = "", group: MuscleGroup? = nil, gym: GymInfo? = nil,

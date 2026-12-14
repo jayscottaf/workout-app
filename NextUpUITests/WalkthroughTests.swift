@@ -33,7 +33,13 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(app.buttons["stepMenu"].label.contains("2.5"))
 
         // Machine busy: do this exercise later. The next one comes up and this one moves to the end.
-        app.buttons["doLater"].tap()
+        let later = app.buttons["doLater"]
+        let swap = app.buttons["swapExercise"]
+        XCTAssertTrue(later.isHittable && swap.isHittable)
+        XCTAssertEqual(later.frame.midY, swap.frame.midY, accuracy: 2)
+        let firstExercise = swap.label
+        later.tap()
+        XCTAssertNotEqual(swap.label, firstExercise)
         XCTAssertTrue(app.buttons["logSet"].waitForExistence(timeout: 5))
         shot("02a-later")
 
@@ -48,6 +54,10 @@ final class WalkthroughTests: XCTestCase {
         app.buttons["One more rep"].tap()
         app.buttons["logSet"].tap()
         XCTAssertTrue(app.staticTexts["REST"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["setRest"].isHittable)
+        let extend = app.buttons["Add 15 seconds of rest"]
+        XCTAssertTrue(extend.isHittable)
+        extend.tap()
         shot("04-rest-timer")
         app.endRest()
         app.buttons["logSet"].tap()
@@ -153,10 +163,9 @@ final class WalkthroughTests: XCTestCase {
         app.endRest()
         app.buttons["addMenu"].tap()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Equipment at'")).firstMatch.tap()
-        // It is at the end of a long list.
-        let row = app.staticTexts["Matrix glute machine"]
-        for _ in 0..<6 where !row.exists { app.swipeUp() }
-        XCTAssertTrue(row.exists)
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Matrix glute machine'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.isHittable)
         shot("15-gym-has-new-machine")
     }
 
@@ -453,7 +462,10 @@ final class WalkthroughTests: XCTestCase {
             app.buttons["startWorkout"].tap()
             XCTAssertTrue(app.buttons["logSet"].waitForExistence(timeout: 10))
             shot("52-\(label)-logging")
-            app.buttons["logSet"].tap()
+            let log = app.buttons["logSet"]
+            XCTAssertTrue(log.isHittable)
+            XCTAssertLessThanOrEqual(log.frame.maxY, app.frame.maxY - 20, "Keep the full button above the home indicator")
+            log.tap()
             XCTAssertTrue(app.staticTexts["REST"].waitForExistence(timeout: 5))
             shot("53-\(label)-rest")
             app.endRest()

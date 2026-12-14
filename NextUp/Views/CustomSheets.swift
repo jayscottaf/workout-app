@@ -3,7 +3,7 @@ import SwiftData
 
 /// Make your own exercise. It then behaves like a built-in one: suggestions, records, swaps and the Watch.
 struct CreateExerciseSheet: View {
-    /// The gym you are at, if any. Whatever the exercise uses is ticked there so it can be picked straight away.
+    /// The gym you are at, if any. Selecting an exercise saves the equipment at this gym.
     let gym: Gym?
     let onCreate: (ExerciseDef) -> Void
 
@@ -55,7 +55,7 @@ struct CreateExerciseSheet: View {
                     Button("Add a machine that is not listed") { newMachine = true }
                         .accessibilityIdentifier("newMachine")
                 } footer: {
-                    Text("The app only offers this exercise at gyms that have what it uses.")
+                    Text("You can find this exercise at any gym. Choose it to save its equipment there.")
                 }
 
                 Section {
@@ -123,9 +123,9 @@ struct NewMachineSheet: View {
                     if nameTaken {
                         Text("There is already a machine with this name.")
                     } else if let gym {
-                        Text("It is added to \(gym.name). Tick it at your other gyms under Gyms.")
+                        Text("It is added to \(gym.name). You can find it at other gyms by searching.")
                     } else {
-                        Text("Tick it at each gym that has one under Gyms.")
+                        Text("Search for it at any gym.")
                     }
                 }
             }
@@ -199,7 +199,7 @@ struct CustomList: View {
             } header: {
                 Text("Your machines")
             } footer: {
-                Text("Tick these at each gym that has one under Gyms.")
+                Text("These are searchable at every gym.")
             }
         }
         .navigationTitle("Your exercises")

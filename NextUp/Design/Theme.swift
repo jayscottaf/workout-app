@@ -91,6 +91,7 @@ struct PrimaryButtonStyle: ButtonStyle {
     var fill: Color = Theme.volt
     var foreground: Color = Theme.onVolt
     var height: CGFloat = 56
+    var radius: CGFloat = 28
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -98,7 +99,7 @@ struct PrimaryButtonStyle: ButtonStyle {
             .foregroundStyle(foreground)
             .frame(maxWidth: .infinity)
             .frame(height: height)
-            .background(fill, in: Capsule())
+            .background(fill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
             .opacity(configuration.isPressed ? 0.75 : 1)
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
@@ -123,7 +124,7 @@ struct ChipButtonStyle: ButtonStyle {
     }
 }
 
-/// The look of a small chip: one line, a slim capsule, still 42pt tall to tap.
+/// The look of a small chip: one line, a slim capsule, still 44pt tall to tap.
 struct SmallChipLook: ViewModifier {
     var fill: Color = Theme.surface
     var foreground: Color = Theme.text
@@ -135,9 +136,8 @@ struct SmallChipLook: ViewModifier {
             .fixedSize()
             .foregroundStyle(foreground)
             .padding(.horizontal, 12)
-            .frame(minHeight: 34)
-            .background(fill, in: Capsule())
-            .padding(.vertical, 4)
+            .frame(minHeight: 44)
+            .background(fill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .contentShape(Rectangle())
     }
 }

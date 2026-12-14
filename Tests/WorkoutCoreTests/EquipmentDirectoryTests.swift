@@ -2,6 +2,32 @@ import XCTest
 @testable import WorkoutCore
 
 final class EquipmentDirectoryTests: XCTestCase {
+    func testRecentsUseTheMuscleActuallyTrained() {
+        let last: [EquipmentDirectory.Usage: Date] = [
+            .init(typeID: "calfRaise", group: .legs): Date(timeIntervalSince1970: 20),
+            .init(typeID: "cable", group: .back): Date(timeIntervalSince1970: 10)
+        ]
+        XCTAssertEqual(EquipmentDirectory.recentTypes(last, group: nil), ["calfRaise", "cable"])
+        XCTAssertEqual(EquipmentDirectory.recentTypes(last, group: .back), ["cable"])
+        XCTAssertTrue(EquipmentDirectory.recentTypes(last, group: .chest).isEmpty)
+    }
+
+    func testRecentEquipmentIsDistinctAndKeepsAllMatches() {
+        let matches = EquipmentDirectory.matching(group: .back)
+        let ids = ["legPress", "backExtensionMachine", "backExtensionMachine", "backExtension", "cable", "seatedRow"]
+        let result = EquipmentDirectory.sections(matches, recentIDs: ids, query: "")
+        XCTAssertEqual(result.recent.map(\.id), ["backExtensionMachine", "backExtension", "cable"])
+        XCTAssertEqual(result.other, matches.filter { !result.recent.contains($0) })
+        XCTAssertEqual(result.recent.count + result.other.count, matches.count)
+    }
+
+    func testSearchPreservesRankingEvenWithRecentEquipment() {
+        let matches = EquipmentDirectory.matching("back extension")
+        let result = EquipmentDirectory.sections(matches, recentIDs: ["backExtensionMachine", "cable"], query: "back extension")
+        XCTAssertEqual(result.other, matches)
+        XCTAssertTrue(result.recent.isEmpty)
+    }
+
     func testEveryStationHasASupportedExerciseAndMuscleFilter() {
         let all = EquipmentDirectory.matching()
         XCTAssertEqual(Set(all.map(\.id)), Set(EquipmentCatalog.builtIn.map(\.id)))

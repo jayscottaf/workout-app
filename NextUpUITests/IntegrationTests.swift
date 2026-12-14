@@ -209,7 +209,52 @@ final class IntegrationTests: XCTestCase {
     }
 
     @MainActor
-    func testFindEquipmentByMuscleAvailabilityAndAlias() {
+    func testNewGymNeedsOnlyANameAndFindsAnyStation() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demoData"]
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["Gyms"].waitForExistence(timeout: 30))
+        app.tabBars.buttons["Gyms"].tap()
+        app.buttons["Add a gym"].tap()
+        let name = app.textFields["Gym name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.switches.count, 0)
+        name.tap()
+        name.typeText("Guest gym")
+        app.navigationBars.buttons["Save"].tap()
+        let train = app.buttons["Train here"]
+        XCTAssertTrue(train.waitForExistence(timeout: 5))
+        train.tap()
+        app.tabBars.buttons["Today"].tap()
+        app.buttons["startWorkout"].tap()
+        let gym = app.buttons["gymButton"]
+        XCTAssertTrue(gym.waitForExistence(timeout: 10))
+        XCTAssertTrue(gym.label.contains("Guest gym"))
+        gym.tap()
+        let filter = app.buttons["equipmentGroup-back"]
+        XCTAssertTrue(filter.waitForExistence(timeout: 5))
+        filter.tap()
+        XCTAssertFalse(app.staticTexts["RECENT AT GUEST GYM"].exists)
+        let machine = app.buttons["useEquipment-backExtensionMachine"]
+        XCTAssertTrue(machine.isHittable)
+        machine.tap()
+        XCTAssertTrue(app.staticTexts["Back extension machine"].waitForExistence(timeout: 5))
+        // Newly added equipment is already last. Later must still show the next unfinished exercise.
+        let later = app.buttons["doLater"]
+        XCTAssertTrue(later.isHittable)
+        let swap = app.buttons["swapExercise"]
+        let before = swap.label
+        later.tap()
+        XCTAssertNotEqual(swap.label, before)
+        XCTAssertTrue(app.buttons["logSet"].isHittable)
+        let machineInPlan = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Back extension machine, exercise'"))
+        XCTAssertEqual(machineInPlan.count, 1)
+        machineInPlan.firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Back extension machine"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testFindEquipmentByMuscleAliasAndRecentSet() {
         let app = XCUIApplication()
         app.launchArguments = ["-demoData"]
         app.launch()
@@ -226,20 +271,18 @@ final class IntegrationTests: XCTestCase {
         let use = app.buttons["useEquipment-backExtensionMachine"]
         XCTAssertTrue(use.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["useEquipment-backExtension"].exists)
-        let onlyHere = app.switches["equipmentOnlyHere"].firstMatch
-        let thumb = onlyHere.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5))
-        thumb.tap()
-        XCTAssertTrue(use.waitForNonExistence(timeout: 5))
-        thumb.tap()
-        XCTAssertTrue(use.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.switches.count, 0)
         use.tap()
         XCTAssertTrue(app.staticTexts["Back extension machine"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["logSet"].exists)
+        app.buttons["logSet"].tap()
+        XCTAssertTrue(app.buttons["setRest"].waitForExistence(timeout: 5))
         app.buttons["gymButton"].tap()
         XCTAssertTrue(back.waitForExistence(timeout: 5))
-        back.tap()
-        thumb.tap()
         XCTAssertTrue(use.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'useEquipment-'")).firstMatch.identifier,
+                       "useEquipment-backExtensionMachine")
+        XCTAssertEqual(app.buttons.matching(identifier: "useEquipment-backExtensionMachine").count, 1)
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = "Saved machine in Back"
         shot.lifetime = .keepAlways

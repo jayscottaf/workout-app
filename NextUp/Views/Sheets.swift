@@ -28,7 +28,7 @@ struct SwapSheet: View {
                     Text("Swap \(entry.name.lowercased())")
                         .scaledFont(26, weight: .heavy, design: .rounded)
                         .accessibilityAddTraits(.isHeader)
-                    Text("Same muscles, using what \(gym?.name ?? "this gym") has. Tap one and keep going.")
+                    Text("Choose another exercise for the same muscles.")
                         .scaledFont(14)
                         .foregroundStyle(Theme.muted)
                 }
@@ -80,7 +80,7 @@ struct SwapSheet: View {
                 }
 
                 if options.isEmpty && alternative == nil {
-                    Text("Nothing equivalent is set up for this gym. Add more equipment under Gyms.")
+                    Text(missing.isEmpty ? "No matching swaps. Use Add an exercise to choose another move." : "Try one of the options below.")
                         .scaledFont(15)
                         .foregroundStyle(Theme.muted)
                         .card(color: Theme.surface2)
@@ -135,7 +135,7 @@ struct SwapSheet: View {
                 }
 
                 if !missing.isEmpty {
-                    CapsLabel("Not ticked at \(gym?.name ?? "this gym") yet")
+                    CapsLabel("More options")
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(missing) { exercise in
                             Button {
@@ -146,7 +146,7 @@ struct SwapSheet: View {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(exercise.name).scaledFont(15, weight: .semibold).foregroundStyle(Theme.text)
-                                        Text("Tap to add \(exercise.equipmentType.name.lowercased()) to this gym and use it")
+                                        Text(exercise.equipmentType.name)
                                             .scaledFont(13)
                                             .foregroundStyle(Theme.muted)
                                             .multilineTextAlignment(.leading)
@@ -166,7 +166,7 @@ struct SwapSheet: View {
                     .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
                 }
 
-                Text("Your choice is remembered for this gym, so it is offered here next time too.")
+                Text(remember ? "This will be your usual exercise at this gym." : "This change is for today’s workout.")
                     .scaledFont(13)
                     .foregroundStyle(Theme.muted)
                     .frame(maxWidth: .infinity, alignment: .center)

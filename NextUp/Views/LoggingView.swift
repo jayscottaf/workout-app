@@ -77,7 +77,7 @@ struct LoggingView: View {
                 if entries.indices.contains(position) {
                     exerciseBody(entries[position], entries: entries, position: position, history: history)
                         .padding(.horizontal, 20)
-                        .padding(.top, 18)
+                        .padding(.top, dynamicTypeSize.isAccessibilitySize ? 6 : 18)
                         .padding(.bottom, 24)
                         .id(entries[position].id)
                 } else {
@@ -225,7 +225,7 @@ struct LoggingView: View {
                             .monospacedDigit()
                             .foregroundStyle(Theme.muted)
                     }
-                    // Which gym this is. Tap to tick what it has, even mid-workout.
+                    // Tap the gym to find equipment without leaving the workout.
                     if let gym {
                         Button { showEquipment = true } label: {
                             HStack(spacing: 3) {
@@ -239,7 +239,7 @@ struct LoggingView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("At \(gym.name). Change its equipment")
+                        .accessibilityLabel("At \(gym.name). Find equipment")
                         .accessibilityIdentifier("gymButton")
                     }
                 }
@@ -317,7 +317,7 @@ struct LoggingView: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(entry.name)
-                    .scaledFont(30, weight: .heavy, design: .rounded)
+                    .scaledFont(dynamicTypeSize.isAccessibilitySize ? 24 : 30, weight: .heavy, design: .rounded)
                     // With larger text, two lines at most: shrink rather than split "Dumbbell" in half.
                     // At the normal size it wraps as it always did.
                     .lineLimit(dynamicTypeSize > .large ? 2 : nil)
@@ -325,21 +325,28 @@ struct LoggingView: View {
                     .tracking(-0.5)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
+                // On large text the active set takes priority over the descriptive subtitle.
+                if dynamicTypeSize > .large, let set = entry.nextSet {
+                    activeCard(set, entry: entry, history: history)
+                }
                 Text(subtitle(entry))
                     .scaledFont(14)
                     .foregroundStyle(Theme.muted)
                 stationMenu(entry, history: history)
-                if dynamicTypeSize > .large, let set = entry.nextSet {
-                    activeCard(set, entry: entry, history: history)
-                }
-                // Everything you might change about this exercise, on one line.
-                ScrollView(.horizontal, showsIndicators: false) {
+                ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
+                        machineNotes(entry)
+                        Spacer(minLength: 0)
                         exerciseActions(entry, entries: entries)
                     }
+                    VStack(alignment: .leading, spacing: 4) {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) { exerciseActions(entry, entries: entries) }
+                            VStack(alignment: .leading, spacing: 4) { exerciseActions(entry, entries: entries) }
+                        }
+                        machineNotes(entry)
+                    }
                 }
-                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-                machineNotes(entry)
                 if let partner = workout.partner(of: entry) {
                     Label("Superset with \(partner.name) · alternate sets", systemImage: "link")
                         .scaledFont(13, weight: .semibold)
@@ -349,33 +356,6 @@ struct LoggingView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-
-            // Why today's targets: one line at first, so the set you are doing stays in view. Tap for the rest.
-            let explained = openExplanations.contains(entry.persistentModelID)
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    if explained { openExplanations.remove(entry.persistentModelID) } else { openExplanations.insert(entry.persistentModelID) }
-                }
-            } label: {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: icon(for: entry))
-                        .scaledFont(15, weight: .heavy)
-                        .foregroundStyle(Theme.volt)
-                        .accessibilityHidden(true)
-                    Text(explained ? entry.explanation : "Why this target?")
-                        .scaledFont(14)
-                        .foregroundStyle(Color(hex: 0xDDE8C2))
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(explained ? nil : 1)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .card(padding: 12, radius: 16, color: Theme.voltDim)
-            .accessibilityLabel(entry.explanation)
-            .accessibilityIdentifier("explanation")
 
             if let exercise = entry.exercise,
                let overlap = Overlap.find(exercise, among: entries.prefix(position).compactMap(\.exercise), kept: Overlap.keptPairs(keptPairs)) {
@@ -396,6 +376,33 @@ struct LoggingView: View {
                         pendingRow(set, entry: entry)
                     }
                 }
+                // Why today's targets: one line at first, so the set you are doing stays in view. Tap for the rest.
+                let explained = openExplanations.contains(entry.persistentModelID)
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        if explained { openExplanations.remove(entry.persistentModelID) } else { openExplanations.insert(entry.persistentModelID) }
+                    }
+                } label: {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: icon(for: entry))
+                            .scaledFont(15, weight: .heavy)
+                            .foregroundStyle(Theme.volt)
+                            .accessibilityHidden(true)
+                        Text(explained ? entry.explanation : "Why this target?")
+                            .scaledFont(14)
+                            .foregroundStyle(Theme.muted)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(explained ? nil : 1)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .frame(minHeight: 44)
+                .accessibilityLabel(entry.explanation)
+                .accessibilityIdentifier("explanation")
+
                 Button("Add a set") { Store.addSet(to: entry, context: context) }
                     .scaledFont(14, weight: .semibold)
                     .foregroundStyle(Theme.muted)
@@ -428,18 +435,29 @@ struct LoggingView: View {
         }
     }
 
-    /// Swap, Later and the weight step, as small chips in one row.
+    /// Keep both actions visible, independent of the length of the machine notes.
     @ViewBuilder
     private func exerciseActions(_ entry: ExerciseEntry, entries: [ExerciseEntry]) -> some View {
         Button { swapping = entry } label: {
             Label("Swap", systemImage: "arrow.left.arrow.right")
         }
-        .buttonStyle(SmallChipStyle(foreground: Theme.volt))
+        .buttonStyle(SmallChipStyle())
         .accessibilityLabel("Swap \(entry.name) for an equivalent exercise")
         .accessibilityIdentifier("swapExercise")
         if !entry.isDone, entries.contains(where: { $0.id != entry.id && !$0.isDone }) {
             Button {
-                withAnimation { Store.moveToEnd(entry, in: workout, context: context) }
+                // A freshly added exercise is already last. Move focus as well as the row,
+                // skipping finished exercises and wrapping to earlier unfinished work.
+                let start = entries.firstIndex { $0.id == entry.id } ?? 0
+                withAnimation {
+                    Store.moveToEnd(entry, in: workout, context: context)
+                    let ordered = workout.sortedEntries
+                    let remaining = ordered.indices.dropLast()
+                    if let next = remaining.dropFirst(start).first(where: { !ordered[$0].isDone })
+                        ?? remaining.first(where: { !ordered[$0].isDone }) {
+                        index = next
+                    }
+                }
             } label: {
                 Label("Later", systemImage: "clock.arrow.circlepath")
             }
@@ -447,7 +465,6 @@ struct LoggingView: View {
             .accessibilityLabel("Do \(entry.name) later. Moves it to the end of the workout")
             .accessibilityIdentifier("doLater")
         }
-        stepMenu(entry)
     }
 
     @ViewBuilder
@@ -499,12 +516,12 @@ struct LoggingView: View {
                 notesDraft = machine.notes
                 editingNotes = machine
             } label: {
-                Label(machine.notes.isEmpty ? (type.category == .machine ? "Add machine settings" : "Add pad height") : machine.notes,
+                Label(machine.notes.isEmpty ? (type.category == .machine ? "Add setup" : "Pad height") : machine.notes,
                       systemImage: machine.notes.isEmpty ? "plus.circle" : "slider.horizontal.3")
                     .scaledFont(13, weight: .semibold)
                     .foregroundStyle(machine.notes.isEmpty ? Theme.muted : Theme.text)
-                    .lineLimit(1)
-                    .frame(minHeight: 28, alignment: .leading)
+                    .lineLimit(2)
+                    .frame(minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -715,7 +732,10 @@ struct LoggingView: View {
                 }
                 Image(systemName: "chevron.down").scaledFont(10, weight: .heavy)
             }
-            .modifier(SmallChipLook(foreground: Theme.volt))
+            .scaledFont(14, weight: .semibold)
+            .foregroundStyle(Theme.text)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .accessibilityLabel("Weight steps: \(Fmt.weight(entry.increment)) \(Units.spoken)\(offset > 0 ? ", starting at \(Fmt.weight(offset))" : ""). Change")
         .accessibilityIdentifier("stepMenu")
@@ -852,18 +872,21 @@ struct LoggingView: View {
     }
 
     private func activeCard(_ set: SetEntry, entry: ExerciseEntry, history: History) -> some View {
-        VStack(spacing: 14) {
-            HStack {
-                CapsLabel("Set \(set.index + 1)", color: Theme.volt)
-                Spacer()
-                // Compare what is on screen now, not the original plan, so the line never says "lighter" over a heavier weight.
-                Text(SetTarget(weight: set.weight, reps: set.reps, lastWeight: set.lastWeight, lastReps: set.lastReps,
-                               assisted: entry.exercise?.isAssisted ?? false, timed: entry.isTimed).beatText)
-                    .scaledFont(13)
-                    .foregroundStyle(Theme.muted)
-                    .multilineTextAlignment(.trailing)
+        VStack(alignment: .leading, spacing: 9) {
+            let count = entry.allSets.count
+            let badge = CapsLabel("Set \(set.index + 1) of \(count)", color: Theme.volt)
+                .padding(.horizontal, 9).padding(.vertical, 6)
+                .background(Theme.voltDim, in: RoundedRectangle(cornerRadius: 8))
+            ViewThatFits(in: .horizontal) {
+                HStack { badge.fixedSize(); Spacer(minLength: 4); stepMenu(entry).fixedSize() }
+                VStack(alignment: .leading, spacing: 0) { badge; stepMenu(entry) }
             }
-            SetControlsLayout(stack: dynamicTypeSize.isAccessibilitySize) {
+            Text(SetTarget(weight: set.weight, reps: set.reps, lastWeight: set.lastWeight, lastReps: set.lastReps,
+                           assisted: entry.exercise?.isAssisted ?? false, timed: entry.isTimed).beatText)
+                .scaledFont(14)
+                .foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 8) {
                 stepper(value: set.weight <= 0 && entry.exercise?.isAssisted != true ? "BW" : (entry.isBodyweight ? "+" : "") + Fmt.weight(set.weight),
                         unit: entry.exercise?.isAssisted == true ? "\(Units.symbol) help" : set.weight <= 0 ? "body weight" : (entry.isBodyweight ? "\(Units.symbol) held" : Units.symbol),
                         lessLabel: "Lower weight by \(Fmt.weight(entry.increment)) \(Units.spoken)",
@@ -913,7 +936,7 @@ struct LoggingView: View {
                     Text("Log set")
                 }
             }
-            .buttonStyle(PrimaryButtonStyle())
+            .buttonStyle(PrimaryButtonStyle(radius: 16))
             .accessibilityIdentifier("logSet")
             .accessibilityHint("Save \(setText(set)) for \(entry.name)")
             if let previous = entry.completedSets.last, previous.index + 1 == set.index,
@@ -930,9 +953,10 @@ struct LoggingView: View {
                 .accessibilityIdentifier("optionalStep")
             }
         }
-        .padding(16)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.volt, lineWidth: 2))
+        .padding(.horizontal, 14)
+        .padding(.top, 6)
+        .padding(.bottom, 14)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .id("activeSet")
     }
 
@@ -1015,7 +1039,7 @@ struct LoggingView: View {
             TypeableValue(label: typeLabel, onType: onType) {
                 VStack(spacing: 0) {
                     Text(value)
-                        .scaledFont(30, weight: .heavy, design: .rounded)
+                        .scaledFont(34, weight: .bold, design: .rounded)
                         .monospacedDigit()
                         .minimumScaleFactor(0.6)
                         .lineLimit(1)
@@ -1031,8 +1055,8 @@ struct LoggingView: View {
                 Haptics.tap()
             }
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
         .background(Theme.surface2, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
@@ -1144,35 +1168,30 @@ struct RestBar: View {
     let exercises: [ExerciseEntry]
     @EnvironmentObject private var rest: RestTimer
     @Environment(\.modelContext) private var context
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Query private var prefs: [ExercisePrefs]
 
     var body: some View {
-        VStack(spacing: 12) {
-            // At the largest text sizes the buttons go on their own line, so the bar never runs off screen.
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 10) {
-                    countdown
-                    HStack(spacing: 10) { buttons }
+        VStack(spacing: 8) {
+            RestProgressBar(clock: rest.clock)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    countdown.fixedSize()
+                    Spacer(minLength: 0)
+                    buttons
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 6) {
                     countdown
-                    Spacer()
+                    HStack(spacing: 8) { buttons }
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    countdown
                     buttons
                 }
             }
-            RestProgressBar(clock: rest.clock)
+            .padding(.horizontal, 16)
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 14)
-        .padding(.bottom, 10)
-        .background(
-            UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous)
-                .fill(Theme.surface)
-                .ignoresSafeArea(edges: .bottom)
-        )
+        .padding(.bottom, 6)
+        .background(Theme.surface.ignoresSafeArea(edges: .bottom))
         .transition(.move(edge: .bottom))
     }
 
@@ -1183,7 +1202,7 @@ struct RestBar: View {
     @ViewBuilder
     private var buttons: some View {
         Button("+15 s") { rest.add(seconds: 15) }
-            .buttonStyle(ChipButtonStyle(fill: Theme.line))
+            .buttonStyle(SmallChipStyle(fill: Theme.line))
             .accessibilityLabel("Add 15 seconds of rest")
         if !exercises.isEmpty { setRest }
     }
@@ -1226,13 +1245,7 @@ struct RestBar: View {
             }
         } label: {
             Label("Set rest", systemImage: "timer")
-                .scaledFont(15, weight: .semibold)
-                .lineLimit(1)
-                .fixedSize()
-                .foregroundStyle(Theme.text)
-                .padding(.horizontal, 16)
-                .frame(minHeight: 44)
-                .background(Theme.line, in: Capsule())
+                .modifier(SmallChipLook(fill: Theme.line))
         }
         .menuOrder(.fixed)
         .accessibilityLabel("Set rest time for \(subject)")
@@ -1259,7 +1272,7 @@ private struct RestCountdown: View {
         VStack(alignment: .leading, spacing: 0) {
             CapsLabel(rest.isOver ? "Rest over" : "Rest")
             Text(rest.text)
-                .scaledFont(34, weight: .heavy, design: .rounded)
+                .scaledFont(28, weight: .bold, design: .rounded)
                 .monospacedDigit()
                 .foregroundStyle(rest.isOver ? Theme.muted : Theme.text)
                 .lineLimit(1)
@@ -1290,7 +1303,7 @@ private struct RestProgressBar: View {
                 Capsule().fill(rest.isOver ? Theme.muted.opacity(0.5) : Theme.volt).frame(width: proxy.size.width * rest.progress)
             }
         }
-        .frame(height: 6)
+        .frame(height: 3)
         .accessibilityHidden(true)
     }
 }

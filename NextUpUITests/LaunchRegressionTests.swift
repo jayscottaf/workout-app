@@ -6,7 +6,7 @@ final class LaunchRegressionTests: XCTestCase {
     }
 
     @MainActor
-    func testEquipmentToggleKeepsMachineHistoryAndSettings() {
+    func testUnavailableAndRestoreKeepMachineHistoryAndSettings() {
         let app = launch()
         addChestPress(in: app)
 
@@ -21,15 +21,15 @@ final class LaunchRegressionTests: XCTestCase {
 
         app.tabBars.buttons["Gyms"].tap()
         app.buttons["chooseEquipment"].tap()
-        let equipment = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Chest press machine'")).firstMatch
-        for _ in 0..<8 where !equipment.isHittable { app.swipeUp() }
+        let equipment = app.buttons["manageEquipment-chestPress"]
+        XCTAssertTrue(equipment.waitForExistence(timeout: 5))
         XCTAssertTrue(equipment.isHittable)
-        XCTAssertEqual(equipment.value as? String, "1")
-        let switchThumb = equipment.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5))
-        switchThumb.tap()
-        waitForValue("0", on: equipment)
-        switchThumb.tap()
-        waitForValue("1", on: equipment)
+        XCTAssertEqual(app.switches.count, 0)
+        equipment.tap()
+        app.buttons["Unavailable here"].tap()
+        XCTAssertTrue(app.buttons["manageEquipment-chestPress"].waitForExistence(timeout: 5))
+        equipment.tap()
+        app.buttons["Save at this gym"].tap()
         app.buttons["Done"].tap()
         app.tabBars.buttons["Today"].tap()
 
@@ -177,11 +177,5 @@ final class LaunchRegressionTests: XCTestCase {
     private func finishWorkout(in app: XCUIApplication) {
         showSummary(in: app)
         app.buttons["summaryDone"].tap()
-    }
-
-    @MainActor
-    private func waitForValue(_ value: String, on element: XCUIElement) {
-        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: element)
-        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
     }
 }

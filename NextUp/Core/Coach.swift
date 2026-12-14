@@ -104,14 +104,19 @@ enum Coach {
         var record: LiftSet?
         var lastLift: LiftSet?
         if let workout = lastSameDay {
-            let records = workout.entries.flatMap { entry in
+            // A notification cannot infer an available increment or tomorrow's target.
+            let comparable = workout.entries.filter {
+                guard let exercise = ExerciseCatalog.exercise($0.exerciseID) else { return false }
+                return !exercise.isAssisted && !exercise.isTimed
+            }
+            let records = comparable.flatMap { entry in
                 entry.sets.filter { $0.isPR && $0.reps > 0 }.map { (entry.exerciseID, $0) }
             }
             if let best = records.max(by: { Stats.e1RM(weight: $0.1.weight, reps: $0.1.reps) < Stats.e1RM(weight: $1.1.weight, reps: $1.1.reps) }),
                let name = ExerciseCatalog.exercise(best.0)?.name {
                 record = LiftSet(exercise: name, weight: best.1.weight, reps: best.1.reps)
             }
-            if let entry = workout.entries.first(where: { !$0.sets.isEmpty }),
+            if let entry = comparable.first(where: { !$0.sets.isEmpty }),
                let name = ExerciseCatalog.exercise(entry.exerciseID)?.name,
                let top = entry.sets.max(by: { ($0.weight, $0.reps) < ($1.weight, $1.reps) }), top.reps > 0 {
                 lastLift = LiftSet(exercise: name, weight: top.weight, reps: top.reps)
@@ -184,8 +189,7 @@ enum Coach {
         if let record = context.record {
             let body: String
             if record.weight > 0 {
-                let goal = record.weight + Units.step(5)
-                body = "Last \(day) workout you set a record on \(record.exercise): \(Fmt.lb(record.weight)) × \(record.reps). Think you've got \(Fmt.lb(goal)) in you?"
+                body = "Last \(day) workout you set a record on \(record.exercise): \(Fmt.lb(record.weight)) × \(record.reps). Your next target is ready."
             } else {
                 body = "Last \(day) workout you set a record on \(record.exercise): \(record.reps) reps. Think you can beat it?"
             }
@@ -198,7 +202,7 @@ enum Coach {
         }
         if let lift = context.lastLift {
             let set = lift.weight > 0 ? "\(Fmt.lb(lift.weight)) × \(lift.reps)" : "\(lift.reps) reps"
-            let ask = lift.weight > 0 ? "Same weight, one more rep?" : "One more rep this time?"
+            let ask = "See today’s plan when you’re ready."
             result.append(Message(title: "Ready for \(day)?", body: "Last time: \(lift.exercise), \(set). \(ask)"))
         }
         if context.thisMonth >= 3, context.bestMonth > 0 {

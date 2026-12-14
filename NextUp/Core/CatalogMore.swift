@@ -155,6 +155,7 @@ extension ExerciseCatalog {
         x("ez_pullover", "EZ-bar pullover", .lats, [.chest], "ezBar", "pullover", 10, 15, w: 30),
         x("cable_pullover_lying", "Lying cable pullover", .lats, [], "cable", "pullover", 12, 15, w: 25),
         // Lower back
+        x("machine_back_ext", "Back extension machine", .lowerBack, [.glutes, .hamstrings], "backExtensionMachine", "back_ext", 10, 15, w: 20),
         x("back_ext_weighted", "Weighted back extension", .lowerBack, [.glutes, .hamstrings], "backExtension", "back_ext", 10, 15),
         x("ghd_back_ext", "GHD back extension", .lowerBack, [.glutes, .hamstrings], "ghd", "back_ext", 10, 15),
         x("superman", "Superman hold", .lowerBack, [.glutes], "bodyweight", "back_ext", 12, 20),

@@ -13,7 +13,7 @@ extension Store {
                     return ExportSet(date: set.completedAt ?? workout.startedAt, workout: workout.title, gym: workout.gymName,
                                      exercise: entry.name, muscle: def?.muscle.title ?? "", compound: def?.compound ?? false,
                                      equipment: entry.equipmentName.isEmpty ? (def?.equipmentType.name ?? "") : entry.equipmentName,
-                                     setNumber: offset + 1, weight: set.weight, reps: set.reps, pr: set.prKind)
+                                     setNumber: offset + 1, weight: set.weight, reps: set.reps, pr: set.prKind, timed: entry.isTimed, assisted: def?.isAssisted == true)
                 }
             }
         }
@@ -36,11 +36,17 @@ extension Store {
 
     /// Saves workouts read from Strong or Hevy as finished workouts. Ones already here (same start
     /// time, within a minute) are skipped, so importing the same file twice adds nothing.
-    /// Machine exercises are tied to that machine at your first gym, which gets it ticked if needed.
-    static func importWorkouts(_ imported: [ImportedWorkout], source: Import.Source, context: ModelContext) -> ImportResult {
+    /// Resolve stations in the selected gym. Stage everything in a separate context and save once.
+    @MainActor
+    static func importWorkouts(_ imported: [ImportedWorkout], source: Import.Source, gymID: UUID,
+                               stations: [String: UUID], context destination: ModelContext) throws -> ImportResult {
+        guard !destination.hasChanges else { throw WorkoutBackup.Problem.unsaved }
+        let context = ModelContext(destination.container)
+        context.autosaveEnabled = false
         var result = ImportResult(source: source)
-        let existing = ((try? context.fetch(FetchDescriptor<Workout>())) ?? []).map(\.startedAt)
-        let gym = ((try? context.fetch(FetchDescriptor<Gym>(sortBy: [SortDescriptor(\.createdAt)]))) ?? []).first
+        var existing = try context.fetch(FetchDescriptor<Workout>()).map(\.startedAt)
+        guard let gym = try context.fetch(FetchDescriptor<Gym>()).first(where: { $0.id == gymID })
+        else { throw WorkoutBackup.Problem.invalid }
         var matches: [String: ExerciseDef] = [:]
 
         func exercise(for name: String) -> ExerciseDef? {
@@ -53,8 +59,10 @@ extension Store {
                 if let mine = ExerciseCatalog.custom.first(where: { $0.name.lowercased() == title.lowercased() }) {
                     def = mine
                 } else {
-                    def = createExercise(name: title, muscle: muscle, equipmentID: equipmentID, compound: false,
-                                         repLow: 8, repHigh: 12, gym: nil, context: context)
+                    let custom = CustomExercise(name: title, muscle: muscle, equipmentID: equipmentID,
+                                                repLow: 8, repHigh: 12, compound: false)
+                    context.insert(custom)
+                    def = custom.def
                     result.newExercises.append(title)
                 }
             }
@@ -62,27 +70,36 @@ extension Store {
             return def
         }
 
-        func machine(for def: ExerciseDef) -> Equipment? {
-            guard def.equipmentType.category == .machine, let gym else { return nil }
-            if let have = gym.items.first(where: { $0.typeID == def.equipment }) { return have }
-            setHas(def.equipmentType, true, gym: gym, context: context)
-            return gym.items.first { $0.typeID == def.equipment }
+        func machine(for def: ExerciseDef) throws -> Equipment? {
+            guard def.equipmentType.category == .machine else { return nil }
+            let options = gym.sortedEquipment.filter { $0.typeID == def.equipment }
+            if let selected = stations[def.equipment] {
+                guard let item = options.first(where: { $0.id == selected }) else { throw WorkoutBackup.Problem.invalid }
+                return item
+            }
+            guard options.count < 2 else { throw WorkoutBackup.Problem.invalid }
+            if let have = options.first { return have }
+            let item = Equipment(typeID: def.equipment, name: def.equipmentType.name, increment: def.equipmentType.step)
+            context.insert(item)
+            item.gym = gym
+            return item
         }
 
         for item in imported {
             if existing.contains(where: { abs($0.timeIntervalSince(item.start)) < 60 }) { result.skipped += 1; continue }
-            let workout = Workout(day: nil, isQuick: false, gymID: gym?.id, gymName: gym?.name ?? "", startedAt: item.start)
+            existing.append(item.start)
+            let workout = Workout(day: nil, isQuick: false, gymID: gym.id, gymName: gym.name, startedAt: item.start)
             workout.dayTitle = item.title
             workout.endedAt = item.end
             context.insert(workout)
             let step = item.end.timeIntervalSince(item.start) / Double(max(1, item.exercises.reduce(0) { $0 + $1.sets.count }))
             var clock = item.start
             for (order, imported) in item.exercises.enumerated() {
-                guard let def = exercise(for: imported.name) else { continue }
+                guard let def = exercise(for: imported.name) else { throw WorkoutBackup.Problem.invalid }
                 let entry = ExerciseEntry(exerciseID: def.id, order: order)
                 context.insert(entry)
                 entry.workout = workout
-                let equipment = machine(for: def)
+                let equipment = try machine(for: def)
                 entry.equipmentID = equipment?.id
                 entry.equipmentName = equipment?.name ?? def.equipmentType.name
                 entry.historyKey = HistoryKey.make(exerciseID: def.id, equipment: equipment?.info)
@@ -103,8 +120,9 @@ extension Store {
             }
             result.workouts += 1
         }
-        try? context.save()
-        recountRecords(context: context)
+        recountRecords(context: context, save: false)
+        try context.save()
+        loadCustom(context)
         return result
     }
 }
@@ -116,7 +134,10 @@ struct ExportSection: View {
     @State private var file: ExportFile?
     @State private var failed = false
     @State private var picking = false
+    @State private var restoring = false
+    @State private var preview: ImportFile?
     @State private var importMessage: String?
+    @State private var backup: BackupFile?
 
     var body: some View {
         Section {
@@ -128,23 +149,69 @@ struct ExportSection: View {
             .disabled(workouts.isEmpty)
             .accessibilityIdentifier("exportCSV")
             Button {
+                restoring = false
                 picking = true
             } label: {
                 Label("Import from Strong or Hevy", systemImage: "square.and.arrow.down")
             }
             .accessibilityIdentifier("importCSV")
+            Button {
+                do {
+                    try context.save()
+                    backup = BackupFile(data: try JSONEncoder().encode(WorkoutBackup(context: context)))
+                } catch { importMessage = error.localizedDescription }
+            } label: {
+                Label("Save a backup", systemImage: "externaldrive")
+            }
+            .accessibilityIdentifier("saveBackup")
+            Button {
+                restoring = true
+                picking = true
+            } label: {
+                Label("Restore a backup", systemImage: "arrow.counterclockwise")
+            }
+            .accessibilityIdentifier("restoreBackup")
         } header: {
             Text("Your data")
         } footer: {
-            Text("Export makes a spreadsheet of every set you have logged, which you can save to Files, AirDrop or email. To bring your history over, export a CSV file from Strong or Hevy (both have an export option in their settings) and pick it here.")
+            Text("CSV lists your logged sets. A backup includes your workouts, gym names, machine notes, custom exercises, routine and training settings. Save it somewhere private. Restore requires a fresh setup. Health samples and access permissions stay separate.\n\nWorkouts and gyms can sync through your private iCloud account when available. A backup is a separate copy you control.")
         }
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.commaSeparatedText, .plainText, .text]) { picked in
-            importMessage = readImport(picked)
+        .fileExporter(isPresented: Binding(get: { backup != nil }, set: { if !$0 { backup = nil } }),
+                      document: backup, contentType: .json, defaultFilename: "Next Up backup") { result in
+            if case .failure(let error) = result { importMessage = error.localizedDescription }
         }
-        .alert("Import", isPresented: Binding(get: { importMessage != nil }, set: { if !$0 { importMessage = nil } })) {
+        .fileImporter(isPresented: $picking, allowedContentTypes: restoring ? [.json] : [.commaSeparatedText, .plainText, .text]) { result in
+            guard case .success(let url) = result else {
+                if case .failure(let error) = result { importMessage = error.localizedDescription }
+                return
+            }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let data = try Data(contentsOf: url, options: .mappedIfSafe)
+                if restoring {
+                    let copy = try JSONDecoder().decode(WorkoutBackup.self, from: data)
+                    try copy.validate()
+                    preview = ImportFile(contents: .backup(copy))
+                } else if let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) {
+                    preview = ImportFile(contents: .csv(text, try Import.inspect(text, unit: Units.current)))
+                } else {
+                    importMessage = "The file could not be read."
+                }
+            } catch Import.Problem.empty {
+                importMessage = "No working sets with reps or supported timed holds were found."
+            } catch Import.Problem.unknownFormat {
+                importMessage = "Choose a CSV exported by Strong or Hevy."
+            } catch { importMessage = error.localizedDescription }
+        }
+        .alert("Your data", isPresented: Binding(get: { importMessage != nil }, set: { if !$0 { importMessage = nil } })) {
             Button("OK", role: .cancel) {}
-        } message: {
-            Text(importMessage ?? "")
+        } message: { Text(importMessage ?? "") }
+        .sheet(item: $preview) { file in
+            ImportPreview(file: file) { message in
+                preview = nil
+                importMessage = message
+            }
         }
         .sheet(item: $file) { file in
             ShareSheet(items: [file.url]).ignoresSafeArea()
@@ -157,32 +224,133 @@ struct ExportSection: View {
     }
 }
 
-extension ExportSection {
-    /// Reads the picked file and saves its workouts. Returns what to tell you.
-    private func readImport(_ picked: Result<URL, Error>) -> String {
-        guard case .success(let url) = picked else { return "The file could not be opened." }
-        let access = url.startAccessingSecurityScopedResource()
-        defer { if access { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url),
-              let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
-            return "The file could not be read."
+private struct BackupFile: FileDocument {
+    static let readableContentTypes: [UTType] = [.json]
+    var data: Data
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws {
+        guard let contents = configuration.file.regularFileContents else { throw WorkoutBackup.Problem.invalid }
+        data = contents
+    }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}
+
+private struct ImportFile: Identifiable {
+    enum Contents { case backup(WorkoutBackup), csv(String, Import.Preview) }
+    let id = UUID()
+    let contents: Contents
+}
+
+private struct ImportPreview: View {
+    let file: ImportFile
+    let done: (String?) -> Void
+    @Environment(\.modelContext) private var context
+    @Query(sort: \Gym.createdAt) private var gyms: [Gym]
+    @Query private var existing: [Workout]
+    @State private var selected = UserDefaults.standard.string(forKey: "currentGymID") ?? ""
+    @State private var stations: [String: UUID] = [:]
+    @State private var unit: WeightUnit?
+    @State private var problem: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                switch file.contents {
+                case .backup(let copy):
+                    Section("Backup from \(copy.created.formatted())") {
+                        Text("\(copy.workouts.count) workouts · \(copy.setCount) sets")
+                        Text("\(copy.gyms.count) gyms · \(copy.exercises.count) custom exercises")
+                        Text("\(copy.days.count) routine days · \(copy.unit.symbol)")
+                    }
+                    Section {
+                        Text("This restores your routine and training preferences. Existing workouts and customized gyms are protected. Let iCloud finish syncing before restoring.")
+                        Button("Restore training data") {
+                            do {
+                                try copy.restore(into: context)
+                                done("Restored \(copy.workouts.count) workouts and \(copy.setCount) sets.")
+                            } catch { problem = error.localizedDescription }
+                        }.disabled(!existing.isEmpty)
+                        if !existing.isEmpty { Text("This iPhone already has workouts. Restore requires an empty history.") }
+                    }
+                case .csv(let text, let sample):
+                    csv(text, sample: sample)
+                }
+            }
+            .navigationTitle("Review import")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { done(nil) } } }
+            .alert("Could not import", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(problem ?? "") }
         }
-        do {
-            let (source, imported) = try Import.read(text)
-            let result = Store.importWorkouts(imported, source: source, context: context)
-            var lines = ["Added \(result.workouts) workout\(result.workouts == 1 ? "" : "s") (\(result.sets) sets) from \(source.rawValue)."]
-            if result.skipped > 0 { lines.append("\(result.skipped) were already here and were skipped.") }
-            if !result.newExercises.isEmpty {
-                lines.append("New exercises made for names that did not match: \(result.newExercises.prefix(8).joined(separator: ", "))\(result.newExercises.count > 8 ? ", and more" : ""). You can change or merge them under Your exercises and machines.")
+    }
+
+    private func equipment(for name: String) -> String? {
+        switch Import.match(name) {
+        case .builtIn(let id): return ExerciseCatalog.exercise(id)?.equipment
+        case .custom(let title, _, let type):
+            return ExerciseCatalog.custom.first(where: { $0.name.lowercased() == title.lowercased() })?.equipment ?? type
+        }
+    }
+
+    @ViewBuilder
+    private func csv(_ text: String, sample: Import.Preview) -> some View {
+        let moves = sample.workouts.flatMap(\.exercises)
+        let names = Set(moves.map(\.name)).sorted()
+        let machines = Set(names.compactMap(equipment(for:))).sorted().filter { EquipmentCatalog.type($0)?.category == .machine }
+        let duplicates = sample.workouts.filter { workout in existing.contains { abs($0.startedAt.timeIntervalSince(workout.start)) < 60 } }
+        Section(sample.source.rawValue) {
+            Text("\(sample.workouts.count) workouts · \(moves.reduce(0) { $0 + $1.sets.count }) sets")
+            Text("\(duplicates.count) workouts already here will be skipped.")
+            if !sample.skipped.isEmpty {
+                DisclosureGroup("\(sample.skipped.count) skipped rows") {
+                    Text("Warmups, unsupported exercises or incomplete data at rows " + sample.skipped.map(String.init).joined(separator: ", "))
+                }
             }
-            if source == .strong {
-                lines.append("Strong does not say which unit it used, so weights were read as \(Units.spoken).")
+            if sample.needsUnit {
+                Picker("Unlabeled weights", selection: $unit) {
+                    Text("Choose unit").tag(WeightUnit?.none)
+                    Text("Pounds").tag(Optional(WeightUnit.lb))
+                    Text("Kilograms").tag(Optional(WeightUnit.kg))
+                }
+            } else { Text("Units from file") }
+        }
+        if let gym = gyms.first(where: { $0.id.uuidString == selected }) ?? gyms.first {
+            Section("Equipment") {
+                Picker("Gym", selection: Binding(get: { gym.id.uuidString }, set: { selected = $0; stations = [:] })) {
+                    ForEach(gyms) { Text($0.name).tag($0.id.uuidString) }
+                }
+                ForEach(machines, id: \.self) { type in
+                    let items = gym.sortedEquipment.filter { $0.typeID == type }
+                    let label = EquipmentCatalog.type(type)?.name ?? type
+                    if items.count > 1 {
+                        Picker(label, selection: Binding(get: { stations[type] }, set: { stations[type] = $0 })) {
+                            Text("Choose machine").tag(UUID?.none)
+                            ForEach(items) { Text($0.name).tag(Optional($0.id)) }
+                        }
+                    } else { Text(items.first?.name ?? "Add \(label)") }
+                }
             }
-            return lines.joined(separator: "\n\n")
-        } catch Import.Problem.empty {
-            return "No sets with reps were found in that file."
-        } catch {
-            return "That doesn't look like a Strong or Hevy export. Export a CSV from either app and pick it here."
+            Section("Exercise matches") {
+                ForEach(names, id: \.self) { name in
+                    switch Import.match(name) {
+                    case .builtIn(let id): Text("\(name) → \(ExerciseCatalog.exercise(id)?.name ?? id)")
+                    case .custom(let title, _, _): Text("\(name) → Custom · \(title)")
+                    }
+                }
+            }
+            Button("Import workouts") {
+                do {
+                    let parsed = try Import.inspect(text, unit: unit ?? Units.current)
+                    let result = try Store.importWorkouts(parsed.workouts, source: parsed.source,
+                                                          gymID: gym.id, stations: stations, context: context)
+                    done("Added \(result.workouts) workouts and \(result.sets) sets. Skipped \(result.skipped) duplicates.")
+                } catch { problem = error.localizedDescription }
+            }
+            .disabled((sample.needsUnit && unit == nil) || machines.contains { type in
+                gym.items.filter { $0.typeID == type }.count > 1 && stations[type] == nil
+            })
         }
     }
 }

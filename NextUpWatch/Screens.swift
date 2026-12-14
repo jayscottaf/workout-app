@@ -177,24 +177,28 @@ struct LogPage: View {
             .accessibilityLabel("Exercise \(position + 1) of \(workout.entries.count). Choose another exercise")
 
             HStack(spacing: 6) {
-                box(value: weight <= 0 ? "BW" : Look.weight(weight),
-                    unit: weight <= 0 ? "body" : "\(Units.symbol) · ±\(Look.weight(step(entry)))", active: focus == .weight)
+                box(value: weight <= 0 && entry.assisted != true ? "BW" : Look.weight(weight),
+                    unit: entry.assisted == true ? "\(Units.symbol) help" : weight <= 0 ? "body" : "\(Units.symbol) · ±\(Look.weight(step(entry)))", active: focus == .weight)
                     .focusable()
                     .focused($focus, equals: .weight)
                     .digitalCrownRotation($crown, from: 0, through: 1500, by: step(entry),
                                           sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: true)
-                    .accessibilityLabel(weight <= 0 ? "Body weight" : "\(Look.weight(weight)) \(Units.spoken)")
+                    .accessibilityLabel(entry.assisted == true ? "\(Look.weight(weight)) \(Units.spoken) of assistance" : weight <= 0 ? "Body weight" : "\(Look.weight(weight)) \(Units.spoken)")
                     .accessibilityHint("Turn the crown to change the weight")
-                box(value: "\(Int(reps))", unit: "reps", active: focus == .reps)
+                box(value: "\(Int(reps))", unit: entry.timed == true ? "sec" : "reps", active: focus == .reps)
                     .focusable()
                     .focused($focus, equals: .reps)
-                    .digitalCrownRotation($reps, from: 1, through: 100, by: 1,
+                    .digitalCrownRotation($reps, from: 1, through: entry.timed == true ? 3600 : 100, by: entry.timed == true ? 5 : 1,
                                           sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: true)
-                    .accessibilityLabel("\(Int(reps)) reps")
-                    .accessibilityHint("Turn the crown to change the reps")
+                    .accessibilityLabel("\(Int(reps)) \(entry.timed == true ? "seconds" : "reps")")
+                    .accessibilityHint(entry.timed == true ? "Turn the crown to change seconds" : "Turn the crown to change reps")
             }
             .frame(height: plates == nil ? 58 : 52)
 
+            if let setup = entry.setup {
+                Text(setup).font(.system(size: 12, weight: .semibold)).foregroundStyle(Look.volt)
+                    .lineLimit(1).minimumScaleFactor(0.75)
+            }
             Text(lastText(set))
                 .font(.system(size: 12))
                 .foregroundStyle(Look.muted)
@@ -280,6 +284,7 @@ struct LogPage: View {
 
     private func lastText(_ set: WatchSet) -> String {
         guard let lastReps = set.lastReps else { return "First time · crown changes it" }
+        if entry?.timed == true { return "Last time \(lastReps) sec" }
         if let lastWeight = set.lastWeight, lastWeight > 0 {
             return "Last time \(Look.weight(lastWeight)) × \(lastReps)"
         }
@@ -290,7 +295,7 @@ struct LogPage: View {
         guard let index = workout.firstOpenIndex else { return "" }
         let upcoming = entryID.flatMap { id in workout.entries.first { $0.id == id && !$0.isDone } } ?? workout.entries[index]
         guard let set = upcoming.nextSet else { return "" }
-        let amount = set.weight > 0 ? "\(Look.weight(set.weight)) × \(set.reps)" : "\(set.reps) reps"
+        let amount = upcoming.timed == true ? "\(set.reps) sec" : set.weight > 0 ? "\(Look.weight(set.weight)) × \(set.reps)" : "\(set.reps) reps"
         if upcoming.id == entry?.id { return "Next: set \(set.index + 1) · \(amount)" }
         return "Next: \(upcoming.name)"
     }

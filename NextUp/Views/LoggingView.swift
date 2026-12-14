@@ -38,6 +38,7 @@ struct LoggingView: View {
     @EnvironmentObject private var health: HealthService
     @Query(sort: \Workout.startedAt, order: .reverse) private var workouts: [Workout]
     @Query(sort: \Gym.createdAt) private var gyms: [Gym]
+    @AppStorage("lastWorkoutExercise") private var lastExercise = ""
     @Query private var prefs: [ExercisePrefs]
 
     @State private var index = 0
@@ -113,15 +114,19 @@ struct LoggingView: View {
             rest.beginWorkout(title: workout.title, next: workout.nextUpText(after: nil), started: workout.startedAt)
             // Reopened after Finish: start on the first exercise with sets left, else the last one.
             // Open on the exercise the Watch is showing, if any.
-            if let shared = WatchLink.shared.currentEntryID, let match = entries.firstIndex(where: { $0.id == shared }) {
+            if let shared = WatchLink.shared.currentEntryID ?? UUID(uuidString: lastExercise), let match = entries.firstIndex(where: { $0.id == shared }) {
                 index = match
             } else {
                 index = entries.firstIndex { !$0.isDone } ?? max(entries.count - 1, 0)
             }
+            if entries.indices.contains(index) {
+                lastExercise = entries[index].id.uuidString
+                WatchLink.shared.focus(entries[index].id)
+            }
         }
         // Keep the Watch on the same exercise as this screen, and follow it when it moves.
-        .onChange(of: entries.indices.contains(position) ? entries[position].id : nil, initial: true) { _, id in
-            if let id { WatchLink.shared.focus(id) }
+        .onChange(of: entries.indices.contains(position) ? entries[position].id : nil) { _, id in
+            if let id { lastExercise = id.uuidString; WatchLink.shared.focus(id) }
         }
         .onReceive(WatchLink.shared.$currentEntryID) { id in
             if let id, let target = workout.sortedEntries.firstIndex(where: { $0.id == id }), target != index {
@@ -136,7 +141,7 @@ struct LoggingView: View {
                 .accessibilityIdentifier("machineNotesField")
             Button("Save") {
                 machine.notes = notesDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                try? context.save()
+                context.saveOrReport()
             }
             Button("Cancel", role: .cancel) {}
         } message: { machine in
@@ -145,24 +150,31 @@ struct LoggingView: View {
         .animation(.spring(duration: 0.35), value: banner)
         .animation(.easeOut(duration: 0.2), value: rest.isRunning)
         .sheet(item: $swapping) { entry in
-            SwapSheet(entry: entry, gym: gym, history: history) { exercise in
-                // If sets were already logged, the new exercise is added right after: move on to it.
-                if !entry.completedSets.isEmpty { index = position + 1 }
-                Store.swap(entry, to: exercise, in: workout, gym: gym, history: history,
-                           overrides: Store.rangeOverrides(prefs), context: context)
+            SwapSheet(entry: entry, gym: gym, history: history) { exercise, remember in
+                switchExercise(entry, to: exercise, remember: remember, history: history)
                 swapping = nil
             }
         }
         .sheet(isPresented: $showAdd) {
             AddExerciseSheet(gym: gym, excluded: Set(entries.map(\.exerciseID)), current: entries.map(\.exerciseID)) { exercise in
-                Store.add(exercise, to: workout, gym: gym, history: history,
-                          overrides: Store.rangeOverrides(prefs), context: context)
-                index = workout.allEntries.count - 1
+                addExercise(exercise, history: history)
                 showAdd = false
             }
         }
         .sheet(isPresented: $showEquipment) {
-            if let gym { GymEquipmentSheet(gym: gym) }
+            if let gym {
+                GymEquipmentSheet(gym: gym) { exercise in
+                    if let existing = entries.firstIndex(where: { $0.exerciseID == exercise.id }) {
+                        index = existing
+                    } else if entries.indices.contains(position),
+                              entries[position].exercise?.equipmentAlternative?.id == exercise.id {
+                        switchExercise(entries[position], to: exercise, remember: false, history: history)
+                    } else {
+                        addExercise(exercise, history: history)
+                    }
+                    showEquipment = false
+                }
+            }
         }
         .confirmationDialog(removing.map { "Remove \($0.name)?" } ?? "",
                             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
@@ -184,6 +196,19 @@ struct LoggingView: View {
     }
 
     // MARK: top bar
+
+    private func addExercise(_ exercise: ExerciseDef, history: History) {
+        Store.add(exercise, to: workout, gym: gym, history: history,
+                  overrides: Store.rangeOverrides(prefs), context: context)
+        index = workout.allEntries.count - 1
+    }
+
+    private func switchExercise(_ entry: ExerciseEntry, to exercise: ExerciseDef, remember: Bool, history: History) {
+        let target = entry.order + (entry.completedSets.isEmpty ? 0 : 1)
+        Store.swap(entry, to: exercise, in: workout, gym: gym, history: history,
+                   overrides: Store.rangeOverrides(prefs), context: context, remember: remember)
+        index = workout.sortedEntries.firstIndex(where: { $0.order == target }) ?? index
+    }
 
     private func topBar(entries: [ExerciseEntry], position: Int) -> some View {
         VStack(spacing: 12) {
@@ -303,6 +328,10 @@ struct LoggingView: View {
                 Text(subtitle(entry))
                     .scaledFont(14)
                     .foregroundStyle(Theme.muted)
+                stationMenu(entry, history: history)
+                if dynamicTypeSize > .large, let set = entry.nextSet {
+                    activeCard(set, entry: entry, history: history)
+                }
                 // Everything you might change about this exercise, on one line.
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -333,7 +362,7 @@ struct LoggingView: View {
                         .scaledFont(15, weight: .heavy)
                         .foregroundStyle(Theme.volt)
                         .accessibilityHidden(true)
-                    Text(entry.explanation)
+                    Text(explained ? entry.explanation : "Why this target?")
                         .scaledFont(14)
                         .foregroundStyle(Color(hex: 0xDDE8C2))
                         .multilineTextAlignment(.leading)
@@ -362,7 +391,7 @@ struct LoggingView: View {
                     if set.completedAt != nil {
                         completedRow(set)
                     } else if set.id == entry.nextSet?.id {
-                        activeCard(set, entry: entry, history: history)
+                        if dynamicTypeSize <= .large { activeCard(set, entry: entry, history: history) }
                     } else {
                         pendingRow(set, entry: entry)
                     }
@@ -419,6 +448,46 @@ struct LoggingView: View {
             .accessibilityIdentifier("doLater")
         }
         stepMenu(entry)
+    }
+
+    @ViewBuilder
+    private func stationMenu(_ entry: ExerciseEntry, history: History) -> some View {
+        if let gym, let exercise = entry.exercise, exercise.equipmentType.category == .machine {
+            let options = gym.sortedEquipment.filter { $0.typeID == exercise.equipment }
+            if options.count > 1 && entry.completedSets.isEmpty {
+                Menu {
+                    ForEach(options) { machine in
+                        let key = HistoryKey.make(exerciseID: exercise.id, equipment: machine.info)
+                        let last = history.sessions(for: key).first?.sets.first
+                        Button {
+                            machine.confirmed = true
+                            UserDefaults.standard.set(machine.id.uuidString, forKey: machine.preferenceKey)
+                            Store.swap(entry, to: exercise, in: workout, gym: gym, history: history,
+                                       overrides: Store.rangeOverrides(prefs), context: context,
+                                       remember: true, station: machine.info)
+                        } label: {
+                            Text(machine.name)
+                            Text(stationDetail(machine, last: last))
+                            if entry.equipmentID == machine.id { Image(systemName: "checkmark") }
+                        }
+                    }
+                } label: {
+                    Label("Choose machine", systemImage: "arrow.triangle.2.circlepath")
+                        .scaledFont(15, weight: .bold)
+                        .foregroundStyle(Theme.volt)
+                        .frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("stationPicker")
+            } else if let machine = options.first(where: { $0.id == entry.equipmentID }), !machine.confirmed {
+                Text("Assumed available · Log a set to confirm or swap if missing.")
+                    .scaledFont(13).foregroundStyle(Theme.muted)
+            }
+        }
+    }
+
+    private func stationDetail(_ machine: Equipment, last: SetRecord?) -> String {
+        let amount = last.map { "Last \(Fmt.lb($0.weight)) × \($0.reps)" } ?? "First visit"
+        return [amount, "\(Fmt.lb(machine.increment)) steps", machine.notes].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// Your settings for this machine at this gym ("Seat 4, back pad 2"), or a bench's pad height ("Pad height 3").
@@ -714,7 +783,7 @@ struct LoggingView: View {
                 Button {
                     set.effort = set.effort == effort ? nil : effort
                     usedEffort = true
-                    try? context.save()
+                    context.saveOrReport()
                     Haptics.tap()
                 } label: {
                     if set.effort == effort { Label(effort.title, systemImage: "checkmark") } else { Text(effort.title) }
@@ -725,13 +794,14 @@ struct LoggingView: View {
         .accessibilityHint("Double tap to edit this set. Press and hold to say how it felt")
         .accessibilityActions {
             ForEach(Effort.allCases, id: \.self) { effort in
-                Button("Felt \(effort.title.lowercased())") { set.effort = effort; usedEffort = true; try? context.save() }
+                Button("Felt \(effort.title.lowercased())") { set.effort = effort; usedEffort = true; context.saveOrReport() }
             }
         }
     }
 
     private func deltaText(_ set: SetEntry) -> String? {
         guard let lastWeight = set.lastWeight, let lastReps = set.lastReps, set.beatLastTime else { return nil }
+        if set.weight < lastWeight { return "\(Fmt.lb(lastWeight - set.weight)) less help" }
         if set.weight > lastWeight { return "+\(Fmt.lb(set.weight - lastWeight))" }
         let extra = set.reps - lastReps
         if set.isTimed { return "+\(extra) sec" }
@@ -747,6 +817,7 @@ struct LoggingView: View {
 
     /// "135 lb × 8", "Body weight × 15", or for a plank "45 sec" ("25 lb · 45 sec" holding a plate).
     private func setText(_ set: SetEntry) -> String {
+        if set.entry?.exercise?.isAssisted == true { return "\(Fmt.lb(set.weight)) help × \(set.reps)" }
         guard set.isTimed else { return "\(weightText(set.weight, entry: nil)) × \(set.reps)" }
         return set.weight > 0 ? "\(Fmt.lb(set.weight)) · \(set.reps) sec" : "\(set.reps) sec"
     }
@@ -787,14 +858,16 @@ struct LoggingView: View {
                 Spacer()
                 // Compare what is on screen now, not the original plan, so the line never says "lighter" over a heavier weight.
                 Text(SetTarget(weight: set.weight, reps: set.reps, lastWeight: set.lastWeight, lastReps: set.lastReps,
-                               assisted: entry.exercise?.isAssisted ?? false).beatText)
+                               assisted: entry.exercise?.isAssisted ?? false, timed: entry.isTimed).beatText)
                     .scaledFont(13)
                     .foregroundStyle(Theme.muted)
                     .multilineTextAlignment(.trailing)
             }
-            HStack(spacing: 10) {
-                stepper(value: set.weight <= 0 ? "BW" : (entry.isBodyweight ? "+" : "") + Fmt.weight(set.weight),
-                        unit: set.weight <= 0 ? "body weight" : (entry.isBodyweight ? "\(Units.symbol) held" : Units.symbol),
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+            layout {
+                stepper(value: set.weight <= 0 && entry.exercise?.isAssisted != true ? "BW" : (entry.isBodyweight ? "+" : "") + Fmt.weight(set.weight),
+                        unit: entry.exercise?.isAssisted == true ? "\(Units.symbol) help" : set.weight <= 0 ? "body weight" : (entry.isBodyweight ? "\(Units.symbol) held" : Units.symbol),
                         lessLabel: "Lower weight by \(Fmt.weight(entry.increment)) \(Units.spoken)",
                         moreLabel: "Raise weight by \(Fmt.weight(entry.increment)) \(Units.spoken)",
                         less: { set.weight = entry.lighter(set.weight) },
@@ -844,6 +917,20 @@ struct LoggingView: View {
             }
             .buttonStyle(PrimaryButtonStyle())
             .accessibilityIdentifier("logSet")
+            .accessibilityHint("Save \(setText(set)) for \(entry.name)")
+            if let previous = entry.completedSets.last, previous.index + 1 == set.index,
+               previous.effort == nil || previous.effort == .easy, previous.weight == set.weight,
+               let step = Progression.weightAfterTopSet(weight: previous.weight, reps: previous.reps,
+                   repHigh: entry.repHigh, increment: entry.increment, start: entry.start,
+                   isBodyweight: entry.isBodyweight, assisted: entry.exercise?.isAssisted == true), step != set.weight {
+                Button(entry.exercise?.isAssisted == true ? "Try \(Fmt.lb(step)) of help" : "Try \(Fmt.lb(step)) this set") {
+                    set.weight = step
+                    context.saveOrReport()
+                }
+                .scaledFont(15, weight: .semibold)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("optionalStep")
+            }
         }
         .padding(16)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
@@ -955,10 +1042,11 @@ struct LoggingView: View {
 
     private func log(_ set: SetEntry, entry: ExerciseEntry, history: History) {
         let kind = Store.complete(set, in: entry, history: history, context: context)
+        guard !context.hasChanges else { return }
         if let kind {
             Haptics.success()
             let shown = RecordBanner(title: "New record: \(kind.text(weight: set.weight, reps: set.reps))",
-                                     detail: "\(entry.name) · \(weightText(set.weight, entry: entry)) × \(set.reps)")
+                                     detail: "\(entry.name) · \(setText(set))")
             banner = shown
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
                 if banner == shown { banner = nil }
@@ -987,7 +1075,7 @@ struct LoggingView: View {
     }
 
     private var finishTitle: String {
-        let left = workout.allEntries.reduce(0) { $0 + $1.allSets.filter { $0.completedAt == nil }.count }
+        let left = workout.unconfirmedSets.count
         if workout.completedSets.isEmpty { return "Nothing logged yet. Discard this workout?" }
         return left == 0 ? "Finish this workout?" : "Finish now? \(left) set\(left == 1 ? "" : "s") not logged will be left out."
     }
@@ -1009,7 +1097,7 @@ struct LoggingView: View {
     }
 
     private func requestFinish() {
-        let left = workout.allEntries.contains { $0.nextSet != nil }
+        let left = !workout.unconfirmedSets.isEmpty
         if left || workout.completedSets.isEmpty {
             confirmFinish = true
         } else {
@@ -1018,12 +1106,12 @@ struct LoggingView: View {
     }
 
     private func finish() {
-        rest.endWorkout()
         guard !workout.completedSets.isEmpty else {
             discard()
             return
         }
-        Store.finish(workout, context: context)
+        guard Store.finish(workout, context: context) else { return }
+        rest.endWorkout()
         Haptics.success()
         let start = workout.startedAt
         let end = workout.endedAt ?? Date()
@@ -1031,9 +1119,9 @@ struct LoggingView: View {
         guard !WatchLink.shared.watchSavesToHealth(workout.id) else { return }
         Task { @MainActor in
             // If this workout was finished before and reopened, its earlier Health entry is replaced.
-            if await health.saveLifting(start: start, end: end) {
+            if await health.saveLifting(id: workout.id, start: start, end: end) {
                 workout.savedToHealth = true
-                try? context.save()
+                context.saveOrReport()
             }
         }
     }

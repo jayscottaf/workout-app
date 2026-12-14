@@ -18,6 +18,16 @@ struct CreateExerciseSheet: View {
     @State private var repHigh = 15
     @State private var newMachine = false
 
+    init(gym: Gym?, machine: EquipmentType? = nil, onCreate: @escaping (ExerciseDef) -> Void) {
+        self.gym = gym
+        self.onCreate = onCreate
+        if let machine {
+            _equipmentID = State(initialValue: machine.id)
+            _name = State(initialValue: machine.name)
+            _muscle = State(initialValue: Import.guessMuscle(machine.name))
+        }
+    }
+
     private var cleanName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var nameTaken: Bool { ExerciseCatalog.all.contains { $0.name.caseInsensitiveCompare(cleanName) == .orderedSame } }
 

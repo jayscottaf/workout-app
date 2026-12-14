@@ -64,10 +64,7 @@ struct TodayView: View {
                 } else {
                     hero(day: day, plan: plan, history: history, gym: gym, overrides: overrides)
                 }
-                HStack(spacing: 12) {
-                    weekCard(status)
-                    streakCard(status)
-                }
+                weekCard(status)
                 if active == nil {
                     addOns(day: day, plan: plan, history: history, gym: gym)
                 }
@@ -79,6 +76,11 @@ struct TodayView: View {
             .padding(.bottom, 24)
         }
         .screen()
+        .onChange(of: currentGymID) { _, _ in
+            customPlan = nil
+            extras = []
+            openTag = nil
+        }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(isPresented: $showHealthFix) { HealthFixSheet() }
         .sheet(isPresented: $showRoutine) { RoutineSheet() }
@@ -406,8 +408,10 @@ struct TodayView: View {
         }
         for id in extras {
             guard let exercise = ExerciseCatalog.exercise(id), !plan.contains(where: { $0.exercise.id == id }) else { continue }
-            plan.append(Planner.planExercise(exercise, slotID: nil, gym: gym?.info, history: history,
-                                             rangeOverrides: overrides, quick: quick))
+            var extra = Planner.planExercise(exercise, slotID: nil, gym: gym?.info, history: history,
+                                             rangeOverrides: overrides, quick: quick)
+            extra.isExtra = true
+            plan.append(extra)
         }
         // A day with no exercises yet: nothing to start.
         guard !plan.isEmpty else { return }
@@ -467,13 +471,17 @@ struct TodayView: View {
 
     private func weekCard(_ status: WeekStatus) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            CapsLabel("This week")
-            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text("\(status.thisWeek)").scaledFont(28, weight: .heavy, design: .rounded)
-                Text("of \(status.goal) workouts")
-                    .scaledFont(15, weight: .semibold)
-                    .foregroundStyle(Theme.muted)
-            }
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Text("This week · \(status.thisWeek) of \(status.goal)").fixedSize()
+                    Spacer()
+                    Text("\(status.streak)-week streak").foregroundStyle(Theme.volt).fixedSize()
+                }
+                VStack(alignment: .leading) {
+                    Text("This week · \(status.thisWeek) of \(status.goal)")
+                    Text("\(status.streak)-week streak").foregroundStyle(Theme.volt)
+                }
+            }.scaledFont(16, weight: .bold)
             SegmentBar(filled: status.thisWeek, total: status.goal)
             if status.cardio > 0 {
                 Text(WeekText.breakdown(lifts: status.lifts, cardio: status.cardio))
@@ -483,25 +491,7 @@ struct TodayView: View {
                     .minimumScaleFactor(0.8)
                     .accessibilityIdentifier("weekBreakdown")
             }
-        }
-        .card()
-        .accessibilityElement(children: .combine)
-    }
-
-    private func streakCard(_ status: WeekStatus) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            CapsLabel("Streak")
-            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text("\(status.streak)").scaledFont(28, weight: .heavy, design: .rounded)
-                Text(status.streak == 1 ? "week" : "weeks")
-                    .scaledFont(15, weight: .semibold)
-                    .foregroundStyle(Theme.muted)
-            }
-            Text(streakHint(status))
-                .scaledFont(13)
-                .foregroundStyle(Theme.muted)
-                .lineLimit(2, reservesSpace: false)
-                .fixedSize(horizontal: false, vertical: true)
+            Text(streakHint(status)).scaledFont(13).foregroundStyle(Theme.muted)
             if status.best > status.streak {
                 Text("Best: \(status.best) weeks")
                     .scaledFont(13, weight: .semibold)
@@ -528,7 +518,8 @@ struct TodayView: View {
         let ideas = Planner.ideas(history: history, gym: gym?.info, plannedExerciseIDs: basePlanIDs)
 
         if absOffered || !ideas.isEmpty {
-            VStack(spacing: 0) {
+            let count = extras.count + (includeAbs ? 1 : 0)
+            DisclosureGroup(count == 0 ? "Optional exercises" : "Optional exercises · \(count) added") {
                 if absOffered {
                     addOnRow(title: "Add abs today", detail: absDetail(history: history, gym: gym), isOn: includeAbs,
                              label: "abs") {
@@ -549,7 +540,7 @@ struct TodayView: View {
                     }
                 }
             }
-            .card(padding: 0)
+            .card()
         }
     }
 

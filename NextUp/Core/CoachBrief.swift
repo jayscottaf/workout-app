@@ -28,7 +28,7 @@ enum CoachBrief {
         var smithBar: Double?
         var next: Suggestion?
 
-        var top: SetRecord? { sets.max { ($0.weight, $0.reps) < ($1.weight, $1.reps) } }
+        var top: SetRecord? { Stats.bestSet(sets, assisted: assisted) }
         var last: Session? { earlier.first }
     }
 
@@ -62,6 +62,9 @@ enum CoachBrief {
             // Assisted machines: less help is the better set.
             let heavier = exercise.assisted ? set.weight < before.weight : set.weight > before.weight
             let lighter = exercise.assisted ? set.weight > before.weight : set.weight < before.weight
+            if exercise.assisted && ((heavier && set.reps < before.reps) || (lighter && set.reps > before.reps)) {
+                continue // Mixed changes cannot establish progress.
+            }
             if heavier || (set.weight == before.weight && set.reps > before.reps) { up += 1 }
             else if lighter || (set.weight == before.weight && set.reps < before.reps) { down += 1 }
         }
@@ -164,10 +167,11 @@ enum CoachBrief {
 
     /// How much better today's best set was than last time's, roughly (estimated one-rep max gain).
     private static func gain(_ exercise: Exercise) -> Double {
-        guard let top = exercise.top, let before = exercise.last?.sets.max(by: { ($0.weight, $0.reps) < ($1.weight, $1.reps) }) else { return 0 }
-        if top.weight == 0 && before.weight == 0 { return Double(top.reps - before.reps) }
+        guard let top = exercise.top, let before = Stats.bestSet(exercise.last?.sets ?? [], assisted: exercise.assisted) else { return 0 }
+        if exercise.assisted { return top.reps >= before.reps ? before.weight - top.weight : 0 }
+        if exercise.timed || (top.weight == 0 && before.weight == 0) { return Double(top.reps - before.reps) }
         let now = Stats.e1RM(weight: top.weight, reps: top.reps), then = Stats.e1RM(weight: before.weight, reps: before.reps)
-        return exercise.assisted ? then - now : now - then
+        return now - then
     }
 
     // MARK: what the AI is given
@@ -221,7 +225,10 @@ enum CoachBrief {
     static func checked(_ reply: String, rules: Brief) -> Brief {
         let verdict = reply.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !verdict.isEmpty, verdict.count <= 320,
-              usesOnlyKnownNumbers(verdict, facts: rules.verdict) else { return rules }
+              numbers(in: verdict) == numbers(in: rules.verdict),
+              !verdict.lowercased().contains("next time"),
+              !verdict.lowercased().contains("you should"),
+              !verdict.lowercased().contains("try ") else { return rules }
         return Brief(verdict: verdict, tip: rules.tip)
     }
 
@@ -309,6 +316,7 @@ enum WorkoutShareText {
         var range: ClosedRange<Int>
         var lastTime: [SetRecord]?
         var settings = ""
+        var assisted = false
     }
 
     static func make(title: String, date: Date, gymName: String, minutes: Int, exercises: [Exercise],
@@ -325,6 +333,7 @@ enum WorkoutShareText {
             let sets = exercise.sets.map { set -> String in
                 var text = exercise.timed ? (set.weight > 0 ? "\(Fmt.weight(set.weight)) for \(set.reps) s" : "\(set.reps) s")
                                           : (set.weight > 0 ? "\(Fmt.weight(set.weight)) × \(set.reps)" : "\(set.reps) reps")
+                if exercise.assisted { text = "\(Fmt.weight(set.weight)) help × \(set.reps)" }
                 if set.isPR { text += " (record)" }
                 if let effort = set.effort { text += " (\(effort.title.lowercased()))" }
                 return text
@@ -333,7 +342,11 @@ enum WorkoutShareText {
             line += exercise.timed ? " (aim \(exercise.range.lowerBound) to \(exercise.range.upperBound) s)"
                                    : " (aim \(exercise.range.lowerBound) to \(exercise.range.upperBound) reps)"
             if let last = exercise.lastTime, !last.isEmpty {
-                line += ". Last time: " + last.map { $0.weight > 0 ? "\(Fmt.weight($0.weight)) × \($0.reps)" : "\($0.reps)" }.joined(separator: ", ")
+                line += ". Last time: " + last.map { set in
+                    if exercise.timed { return "\(set.reps) s" }
+                    if exercise.assisted { return "\(Fmt.weight(set.weight)) help × \(set.reps)" }
+                    return set.weight > 0 ? "\(Fmt.weight(set.weight)) × \(set.reps)" : "\(set.reps)"
+                }.joined(separator: ", ")
             }
             lines.append(line)
         }

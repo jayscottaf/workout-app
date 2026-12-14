@@ -63,6 +63,9 @@ struct WatchEntry: Codable, Equatable, Identifiable {
     var bar: Double? = nil
     /// Where the weight stack's numbers begin (2.5 on a 2.5, 7.5, 12.5 … stack), else nil.
     var stackStart: Double? = nil
+    var setup: String? = nil
+    var timed: Bool? = nil
+    var assisted: Bool? = nil
     var sets: [WatchSet]
 
     var nextSet: WatchSet? { sets.first { !$0.done } }
@@ -115,6 +118,7 @@ enum WatchCommand: Codable, Equatable {
     case tracking(workoutID: UUID)
     /// The Watch saved this workout to Apple Health.
     case healthSaved(workoutID: UUID)
+    case healthFailed(workoutID: UUID)
     /// Move an exercise to the end of the workout (its machine is busy).
     case later(entryID: UUID)
     /// Change how far one step moves the weight for this exercise.
@@ -130,7 +134,17 @@ enum WatchCommand: Codable, Equatable {
 }
 
 /// Keys of the dictionaries sent over the phone-to-Watch connection.
+struct WatchLog: Codable, Equatable {
+    let workoutID: UUID
+    let setID: UUID
+    let weight: Double
+    let reps: Int
+    let at: Date
+}
+
 enum WatchWire {
+    static let pending = "pendingLogs"
+    static let accepted = "acceptedLogs"
     static let command = "cmd"
     static let snapshot = "snapshot"
     static let swaps = "swaps"
@@ -164,6 +178,7 @@ extension WatchSnapshot {
         guard var workout = active else { return false }
         for e in workout.entries.indices {
             guard let s = workout.entries[e].sets.firstIndex(where: { $0.id == setID }) else { continue }
+            guard !workout.entries[e].sets[s].done else { return false }
             let changed = workout.entries[e].sets[s].weight != weight
             workout.entries[e].sets[s].weight = weight
             workout.entries[e].sets[s].reps = reps

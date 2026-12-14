@@ -6,7 +6,10 @@ struct SwapSheet: View {
     let entry: ExerciseEntry
     let gym: Gym?
     let history: History
-    let onPick: (ExerciseDef) -> Void
+    let choose: (ExerciseDef, Bool) -> Void
+    @State private var remember = false
+
+    private func onPick(_ exercise: ExerciseDef) { choose(exercise, remember) }
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
@@ -14,8 +17,10 @@ struct SwapSheet: View {
 
     var body: some View {
         let current = entry.exercise
-        let options = current.map { Planner.swapOptions(for: $0, gym: gym?.info, history: history) } ?? []
-        let missing = current.map { Planner.unavailableSwaps(for: $0, gym: gym?.info) } ?? []
+        let alternative = current?.equipmentAlternative
+        let excluded = Set([current?.id, alternative?.id].compactMap { $0 })
+        let options = current.map { Planner.swapOptions(for: $0, gym: gym?.info, history: history, excluding: excluded) } ?? []
+        let missing = current.map { Planner.unavailableSwaps(for: $0, gym: gym?.info) }?.filter { $0.id != alternative?.id } ?? []
 
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -28,15 +33,53 @@ struct SwapSheet: View {
                         .foregroundStyle(Theme.muted)
                 }
 
+                if entry.slotID != nil || entry.isExtra {
+                    Picker("Use this change", selection: $remember) {
+                        Text("Just today").tag(false)
+                        Text("Always here").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("swapDuration")
+                }
+
+                if let alternative {
+                    let available = Planner.isAvailable(alternative, gym: gym?.info)
+                    Button {
+                        if !available, let gym {
+                            Store.setHas(alternative.equipmentType, true, gym: gym, context: context)
+                        }
+                        onPick(alternative)
+                    } label: {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(alternative.equipmentType.name).scaledFont(18, weight: .bold)
+                                Text(alternative.equipmentType.loading).scaledFont(14).foregroundStyle(Theme.muted)
+                                if !available {
+                                    Text("Add to \(gym?.name ?? "this gym") and switch").scaledFont(13).foregroundStyle(Theme.volt)
+                                }
+                            }
+                            .multilineTextAlignment(.leading)
+                            Spacer()
+                            Image(systemName: "arrow.left.arrow.right").foregroundStyle(Theme.volt)
+                        }
+                        .padding(16)
+                        .background(Theme.surface2, in: RoundedRectangle(cornerRadius: 18))
+                        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.volt, lineWidth: 2))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("swap-\(alternative.id)")
+                }
+
                 if let current {
                     let recent = Planner.recentlyUsed(history: history, gym: gym?.info, group: current.muscle.group,
-                                                      excluding: [current.id], limit: 4)
+                                                      excluding: excluded, limit: 4)
                     if !recent.isEmpty {
                         RecentlyUsedSection(recent: recent, gym: gym, current: [], onPick: onPick)
                     }
                 }
 
-                if options.isEmpty {
+                if options.isEmpty && alternative == nil {
                     Text("Nothing equivalent is set up for this gym. Add more equipment under Gyms.")
                         .scaledFont(15)
                         .foregroundStyle(Theme.muted)
@@ -51,7 +94,7 @@ struct SwapSheet: View {
                                 VStack(alignment: .leading, spacing: 3) {
                                     HStack(spacing: 8) {
                                         Text(option.exercise.name).scaledFont(17, weight: .bold)
-                                        if option.isBestMatch {
+                                        if option.isBestMatch && alternative == nil {
                                             Text("BEST MATCH")
                                                 .scaledFont(11, weight: .heavy)
                                                 .foregroundStyle(Theme.onVolt)
@@ -76,7 +119,7 @@ struct SwapSheet: View {
                             .background(Theme.surface2, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                    .strokeBorder(option.isBestMatch ? Theme.volt : Color.clear, lineWidth: 2)
+                                    .strokeBorder(option.isBestMatch && alternative == nil ? Theme.volt : Color.clear, lineWidth: 2)
                             )
                         }
                         .buttonStyle(.plain)
@@ -151,7 +194,6 @@ struct SettingsView: View {
     @AppStorage("absEveryDays") private var absEveryDays = 3
     @AppStorage(RestSetting.key) private var restSeconds = 0
     @AppStorage(Units.key) private var unitRaw = WeightUnit.lb.rawValue
-    @AppStorage(LifterProfile.sexKey) private var sexRaw = LifterSex.unspecified.rawValue
 
     @AppStorage("keptPairs") private var keptPairs = ""
     @AppStorage(CoachSetting.enabledKey) private var coachEnabled = false
@@ -215,16 +257,11 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Picker("Sex", selection: $sexRaw) {
-                        ForEach(LifterSex.allCases, id: \.self) { sex in
-                            Text(sex.title).tag(sex.rawValue)
-                        }
-                    }
-                    .accessibilityIdentifier("lifterSex")
+                    StartingLoadPicker()
                 } header: {
                     Text("Starting weights")
                 } footer: {
-                    Text("Optional. Only used for the light first guess on an exercise you have never logged: with Female picked, it starts lighter. Exercises you have logged go by your own sets. Kept on this iPhone only.")
+                    Text("Only used for your first set on an unfamiliar exercise or machine. Your own history takes over after that.")
                 }
 
                 Section {
@@ -404,7 +441,7 @@ struct RepRangeList: View {
         } else {
             context.insert(ExercisePrefs(exerciseID: exercise.id, repLow: low, repHigh: high))
         }
-        try? context.save()
+        context.saveOrReport()
     }
 }
 

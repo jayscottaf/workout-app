@@ -34,7 +34,7 @@ enum Store {
                 context.insert(ExercisePrefs(exerciseID: id, repLow: 0, repHigh: 0, restSeconds: seconds))
             }
         }
-        try? context.save()
+        context.saveOrReport()
     }
 
     // MARK: starting and editing a workout
@@ -47,7 +47,7 @@ enum Store {
         for (order, planned) in plan.enumerated() {
             addEntry(planned, order: order, to: workout, context: context)
         }
-        try? context.save()
+        context.saveOrReport()
         return workout
     }
 
@@ -95,30 +95,44 @@ enum Store {
         planned.isExtra = true
         let order = (workout.allEntries.map(\.order).max() ?? -1) + 1
         addEntry(planned, order: order, to: workout, context: context)
-        try? context.save()
+        context.saveOrReport()
     }
 
-    /// One-tap swap. Sets already logged stay; the rest of the exercise is replaced.
+    /// A temporary substitution has no routine slot. Its sets still count toward performance. Sets already logged stay; the rest of the exercise is replaced.
     static func swap(_ entry: ExerciseEntry, to exercise: ExerciseDef, in workout: Workout, gym: Gym?, history: History,
-                     overrides: [String: ClosedRange<Int>], context: ModelContext) {
-        var planned = Planner.planExercise(exercise, slotID: entry.slotID, gym: gym?.info, history: history,
-                                           rangeOverrides: overrides, quick: workout.isQuick)
+                     overrides: [String: ClosedRange<Int>], context: ModelContext,
+                     remember: Bool = false, station: EquipmentInfo? = nil) {
+        let slot = remember && !entry.isExtra ? entry.slotID : nil
+        var planned = Planner.planExercise(exercise, slotID: slot, gym: gym?.info, history: history,
+                                           rangeOverrides: overrides, quick: workout.isQuick, station: station)
+        let count = entry.allSets.count
         for set in entry.allSets.filter({ $0.completedAt == nil }) {
+            entry.sets?.removeAll { $0.id == set.id }
             context.delete(set)
         }
         if entry.completedSets.isEmpty {
-            // A swapped extra is still an extra.
-            planned.isExtra = entry.isExtra
+            planned.isExtra = remember && entry.isExtra
+            if !remember, entry.isExtra, let day = workout.dayRaw {
+                let original = ExtraSlot.original(entry.slotID) ?? entry.exerciseID
+                if history.lastExtras(dayID: day, gymID: workout.gymID).contains(original) {
+                    planned.slotID = ExtraSlot.id(for: original)
+                    planned.isExtra = true
+                }
+            }
             configure(entry, with: planned, context: context)
         } else {
             // Keep what was logged on the old exercise, and continue on the new one right after it.
-            let remaining = max(1, planned.suggestion.targets.count - entry.completedSets.count)
+            let remaining = max(1, count - entry.completedSets.count)
             planned.suggestion.targets = Array(planned.suggestion.targets.prefix(remaining))
-            planned.slotID = nil
+            planned.isExtra = remember && entry.isExtra
+            if remember {
+                entry.slotID = nil
+                entry.isExtra = false
+            }
             for other in workout.allEntries where other.order > entry.order { other.order += 1 }
             addEntry(planned, order: entry.order + 1, to: workout, context: context)
         }
-        try? context.save()
+        context.saveOrReport()
     }
 
     /// Take an exercise out of a workout in progress, with any sets logged on it.
@@ -130,7 +144,7 @@ enum Store {
         workout.entries?.removeAll { $0.id == entry.id }
         context.delete(entry)
         for (order, other) in workout.sortedEntries.enumerated() { other.order = order }
-        try? context.save()
+        context.saveOrReport()
     }
 
     /// "Do it later": move an exercise to the end of the workout, for when its machine is busy.
@@ -147,21 +161,21 @@ enum Store {
         let at = (ordered.firstIndex { $0.id == entry.id } ?? ordered.count - 1) + 1
         ordered.insert(partner, at: at)
         for (order, item) in ordered.enumerated() { item.order = order }
-        try? context.save()
+        context.saveOrReport()
     }
 
     /// Back to separate exercises.
     static func endSuperset(_ entry: ExerciseEntry, in workout: Workout, context: ModelContext) {
         guard let group = entry.supersetID else { return }
         for other in workout.allEntries where other.supersetID == group { other.supersetID = nil }
-        try? context.save()
+        context.saveOrReport()
     }
 
     static func moveToEnd(_ entry: ExerciseEntry, in workout: Workout, context: ModelContext) {
         let others = workout.sortedEntries.filter { $0.id != entry.id }
         for (order, other) in others.enumerated() { other.order = order }
         entry.order = others.count
-        try? context.save()
+        context.saveOrReport()
     }
 
     /// Pounds or kilograms. Saved weights stay as they are; every weight step moves to the new
@@ -182,7 +196,7 @@ enum Store {
             if let start = entry.stackStart { entry.stackStart = Units.convertStep(start, from: old, to: unit) }
         }
         Units.current = unit
-        try? context.save()
+        context.saveOrReport()
         loadCustom(context)
     }
 
@@ -193,7 +207,7 @@ enum Store {
         if let id = entry.equipmentID, let equipment = gym?.allEquipment.first(where: { $0.id == id }) {
             equipment.increment = value
         }
-        try? context.save()
+        context.saveOrReport()
     }
 
     /// Where this weight stack's numbers begin (2.5 for a 2.5, 7.5, 12.5 … stack; 0 for the usual 5, 10, 15).
@@ -207,7 +221,7 @@ enum Store {
         for set in entry.allSets where set.completedAt == nil && set.weight > 0 {
             set.weight = Progression.roundTo(set.weight, entry.increment, start: value)
         }
-        try? context.save()
+        context.saveOrReport()
     }
 
     /// What the Smith machine's bar weighs, in pounds. The gym's Smith machine remembers it for next time.
@@ -217,12 +231,13 @@ enum Store {
         if let id = entry.equipmentID, let equipment = gym?.allEquipment.first(where: { $0.id == id }) {
             equipment.barWeight = value
         }
-        try? context.save()
+        context.saveOrReport()
     }
 
     /// Turn a kind of equipment on or off without changing the identity of any piece.
     static func setHas(_ type: EquipmentType, _ has: Bool, gym: Gym, context: ModelContext) {
         let matches = gym.allEquipment.filter { $0.typeID == type.id }
+        if has { matches.forEach { $0.confirmed = true } }
         if has, matches.isEmpty {
             let item = Equipment(typeID: type.id, name: type.name, increment: type.step)
             context.insert(item)
@@ -233,7 +248,7 @@ enum Store {
                 item.disabledAt = disabledAt
             }
         }
-        try? context.save()
+        context.saveOrReport()
     }
 
     // MARK: your own exercises and machines
@@ -253,7 +268,7 @@ enum Store {
     static func createMachine(name: String, kind: CustomEquipment.Kind, increment: Double, gym: Gym?, context: ModelContext) -> EquipmentType {
         let machine = CustomEquipment(name: name, kind: kind, increment: increment)
         context.insert(machine)
-        try? context.save()
+        context.saveOrReport()
         loadCustom(context)
         if let gym { setHas(machine.type, true, gym: gym, context: context) }
         return machine.type
@@ -266,7 +281,7 @@ enum Store {
         let exercise = CustomExercise(name: name, muscle: muscle, equipmentID: equipmentID, repLow: repLow, repHigh: repHigh,
                                       compound: compound)
         context.insert(exercise)
-        try? context.save()
+        context.saveOrReport()
         loadCustom(context)
         if let gym, equipmentID != EquipmentCatalog.bodyweightID, let type = EquipmentCatalog.type(equipmentID),
            !gym.items.contains(where: { $0.typeID == equipmentID }) {
@@ -332,7 +347,7 @@ enum Store {
         }
 
         exercise.retired = true
-        try? context.save()
+        context.saveOrReport()
         loadCustom(context)
         Task { @MainActor in
             RoutineStore.shared.days = RoutineStore.shared.days.map { day in
@@ -347,7 +362,7 @@ enum Store {
 
     static func retire(_ exercise: CustomExercise, context: ModelContext) {
         exercise.retired = true
-        try? context.save()
+        context.saveOrReport()
         loadCustom(context)
     }
 
@@ -358,7 +373,7 @@ enum Store {
         for item in (try? context.fetch(FetchDescriptor<Equipment>(predicate: #Predicate { $0.typeID == id }))) ?? [] {
             context.delete(item)
         }
-        try? context.save()
+        context.saveOrReport()
         loadCustom(context)
     }
 
@@ -368,7 +383,7 @@ enum Store {
         let set = SetEntry(index: (last?.index ?? -1) + 1, target: target)
         context.insert(set)
         set.entry = entry
-        try? context.save()
+        context.saveOrReport()
     }
 
     // MARK: logging
@@ -380,45 +395,69 @@ enum Store {
         let earlierToday = entry.completedSets.filter { $0.id != set.id }.map { SetRecord(weight: $0.weight, reps: $0.reps) }
         let past = history.allSets(for: entry.historyKey)
         // Only compare against earlier sessions plus today's earlier sets, and only once there is a past to beat.
-        let kind = past.isEmpty ? nil : Stats.detectPR(weight: set.weight, reps: set.reps, prior: past + earlierToday)
+        let kind = past.isEmpty ? nil : Stats.detectPR(weight: set.weight, reps: set.reps, prior: past + earlierToday,
+            assisted: entry.exercise?.isAssisted == true, timed: entry.isTimed)
         set.completedAt = date
         set.prKindRaw = kind?.rawValue
         let later = entry.sortedSets.filter { $0.completedAt == nil && $0.index > set.index }
-        if let stepUp = Progression.weightAfterTopSet(weight: set.weight, reps: set.reps, repHigh: entry.repHigh,
-                                                      increment: entry.increment, start: entry.stackStart ?? 0,
-                                                      isBodyweight: entry.isBodyweight,
-                                                      assisted: entry.exercise?.isAssisted ?? false) {
-            // Reached the top of the range: the next sets go up a step (less help on assisted machines).
-            let assisted = entry.exercise?.isAssisted ?? false
-            for next in later where assisted ? next.weight > stepUp : next.weight < stepUp { next.weight = stepUp }
-        } else if set.weight != set.targetWeight {
-            // If the weight was changed, carry it to the sets still to come.
-            for next in later { next.weight = set.weight }
+        // Carry manual adjustments only. A top set earns an optional step, never a forced increase.
+        if set.weight != set.targetWeight {
+            for next in later where next.weight == next.targetWeight { next.weight = set.weight }
         }
-        try? context.save()
+        if let id = entry.equipmentID {
+            UserDefaults.standard.removeObject(forKey: "assumed." + id.uuidString)
+        }
+        context.saveOrReport()
         return kind
     }
 
-    static func reopen(_ set: SetEntry, context: ModelContext) {
-        set.completedAt = nil
-        set.prKindRaw = nil
-        try? context.save()
+    static func hasSavedSet(_ id: UUID, context: ModelContext) -> Bool {
+        guard !context.hasChanges,
+              let set = try? context.fetch(FetchDescriptor<SetEntry>(predicate: #Predicate { $0.id == id })).first
+        else { return false }
+        return set.completedAt != nil
     }
 
-    /// End the workout. Unlogged sets are dropped. Returns false if nothing was logged (workout discarded).
+    /// Look up the original UUID even after phone Finish. Never recreate deleted sets.
+    static func receiveWatchLog(setID: UUID, workoutID: UUID? = nil, weight: Double, reps: Int,
+                                at date: Date, context: ModelContext) -> String? {
+        guard weight.isFinite, weight >= 0, weight <= 100_000, (1...86_400).contains(reps),
+              let set = try? context.fetch(FetchDescriptor<SetEntry>(predicate: #Predicate { $0.id == setID })).first,
+              set.completedAt == nil, let entry = set.entry, let workout = entry.workout,
+              workoutID == nil || workout.id == workoutID else { return nil }
+        let prior = ((try? context.fetch(FetchDescriptor<Workout>())) ?? [])
+            .filter { $0.startedAt < workout.startedAt }
+        set.weight = weight
+        set.reps = reps
+        let kind = complete(set, in: entry, history: history(prior), context: context, at: date)
+        if workout.endedAt != nil { recountRecords(context: context) }
+        return kind?.text(weight: weight, reps: reps)
+    }
+
+    static func reopen(_ set: SetEntry, context: ModelContext) {
+        set.entry?.workout?.confirmedSkips.remove(set.id)
+        set.completedAt = nil
+        set.prKindRaw = nil
+        context.saveOrReport()
+    }
+
+    /// Return true only after a nonempty workout has been committed.
     @discardableResult
     static func finish(_ workout: Workout, context: ModelContext, at date: Date = Date()) -> Bool {
         guard !workout.completedSets.isEmpty else {
             context.delete(workout)
-            try? context.save()
+            context.saveOrReport()
             return false
         }
-        for entry in Array(workout.allEntries) {
-            for set in entry.allSets.filter({ $0.completedAt == nil }) { context.delete(set) }
-            if entry.completedSets.isEmpty { context.delete(entry) }
-        }
+        // A paired Watch may still have logs in transit. Preserve their original UUIDs.
+        // The finished-workout projection filters out any unlogged sets.
+        let skipped = workout.allEntries.flatMap(\.allSets).filter { $0.completedAt == nil }.map(\.id)
         workout.endedAt = date
-        try? context.save()
+        guard context.saveOrReport() else {
+            workout.endedAt = nil
+            return false
+        }
+        workout.confirmedSkips = Set(skipped)
         return true
     }
 
@@ -429,8 +468,9 @@ enum Store {
 
     /// Put a finished workout back in progress. Finishing again saves it (and replaces its Health entry).
     static func reopen(_ workout: Workout, context: ModelContext) {
+        workout.confirmedSkips = Set(workout.allEntries.flatMap(\.allSets).filter { $0.completedAt == nil }.map(\.id))
         workout.endedAt = nil
-        try? context.save()
+        context.saveOrReport()
     }
 
     // MARK: fixing a past workout
@@ -445,19 +485,20 @@ enum Store {
         } else {
             for (index, remaining) in entry.sortedSets.enumerated() { remaining.index = index }
         }
-        try? context.save()
+        context.saveOrReport()
     }
 
     /// Work out again which sets are personal records, across every finished workout.
     /// Called after a past workout was edited, because that can change records in later ones.
-    static func recountRecords(context: ModelContext) {
+    static func recountRecords(context: ModelContext, save: Bool = true) {
         let all = (try? context.fetch(FetchDescriptor<Workout>(sortBy: [SortDescriptor(\.startedAt)]))) ?? []
         let done = finished(all)
         let entries = done.map(\.sortedEntries)
         let kinds = Stats.recordKinds(entries.map { list in
             list.map { entry in
                 Stats.RecordInput(historyKey: entry.historyKey,
-                                  sets: entry.completedSets.map { SetRecord(weight: $0.weight, reps: $0.reps) })
+                                  sets: entry.completedSets.map { SetRecord(weight: $0.weight, reps: $0.reps) },
+                                  assisted: entry.exercise?.isAssisted == true, timed: entry.isTimed)
             }
         })
         for (w, list) in entries.enumerated() {
@@ -468,7 +509,7 @@ enum Store {
                 }
             }
         }
-        try? context.save()
+        if save { context.saveOrReport() }
     }
 
     // MARK: plain-language summary
@@ -482,8 +523,9 @@ enum Store {
         return workout.sortedEntries.compactMap { entry -> PlannedExercise? in
             guard !entry.completedSets.isEmpty, let exercise = entry.exercise,
                   !ExerciseCatalog.isRetired(exercise.id), Planner.isAvailable(exercise, gym: gym) else { return nil }
+            let station = gym?.equipment.first { $0.id == entry.equipmentID }
             let plan = Planner.planExercise(exercise, slotID: entry.slotID, gym: gym, history: history,
-                                            rangeOverrides: rangeOverrides, now: workout.endedAt ?? workout.startedAt)
+                                            rangeOverrides: rangeOverrides, now: workout.endedAt ?? workout.startedAt, station: station)
             // Another machine (or one that no longer exists) cannot use this session's history.
             return plan.historyKey == entry.historyKey ? plan : nil
         }
@@ -518,14 +560,15 @@ enum Store {
 
     /// Make sure there is at least one gym so the app works straight away.
     static func seedIfNeeded(_ context: ModelContext, demo: Bool) {
-        let existing = (try? context.fetchCount(FetchDescriptor<Gym>())) ?? 0
+        guard let existing = try? context.fetchCount(FetchDescriptor<Gym>()) else { return }
         guard existing == 0 else { return }
         if demo {
             DemoData.seed(context)
         } else {
-            makeGym(name: "My gym", typeIDs: EquipmentCatalog.all.map(\.id), context: context)
+            let gym = makeGym(name: "My gym", typeIDs: EquipmentCatalog.commonIDs, context: context)
+            for item in gym.items { item.confirmed = false }
         }
-        try? context.save()
+        context.saveOrReport()
     }
 
     @discardableResult

@@ -51,7 +51,7 @@ jobs:
             -skip-testing:NextUpUITests/MarketingShotsTests \
             -resultBundlePath build/Walkthrough.xcresult \
             -retry-tests-on-failure -test-iterations 3 \
-            | tee build.log | grep -E "error:|warning: unre|Test Case|Test Suite|BUILD|\*\* TEST" || true
+            | tee build.log | grep -E "error:|warning: unre|Test Case|Test Suite|BUILD|\*\* TEST"
           grep -q "\*\* TEST SUCCEEDED \*\*" build.log
 
       - name: Screen check on the smallest iPhone
@@ -62,12 +62,12 @@ jobs:
           devices = json.load(sys.stdin)['devices']
           runtimes = sorted((k for k in devices if 'iOS' in k), reverse=True)
           for k in runtimes:
-              for name in ('iPhone SE', 'iPhone 16e', 'iPhone 13 mini', 'iPhone 12 mini'):
+              for name in ('iPhone SE', 'iPhone 16e', 'iPhone 17e', 'iPhone 13 mini', 'iPhone 12 mini'):
                   for d in devices[k]:
                       if d['name'].startswith(name):
                           print(d['udid']); sys.exit()
           ")
-          if [ -z "$SMALL" ]; then echo "No small iPhone simulator available"; exit 0; fi
+          if [ -z "$SMALL" ]; then echo "No small iPhone simulator available"; exit 1; fi
           xcrun simctl list devices available | grep "$SMALL"
           xcodebuild test \
             -project NextUp.xcodeproj \
@@ -76,7 +76,8 @@ jobs:
             -only-testing:NextUpUITests/WalkthroughTests/testScreenPolish \
             -resultBundlePath build/Small.xcresult \
             -retry-tests-on-failure -test-iterations 3 \
-            | tee small.log | grep -E "error:|Test Case|\*\* TEST" || true
+            | tee small.log | grep -E "error:|Test Case|\*\* TEST"
+          grep -q "\*\* TEST SUCCEEDED \*\*" small.log
 
       - name: Show errors if it failed
         if: failure()

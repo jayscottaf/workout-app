@@ -41,7 +41,11 @@ final class WatchModel: NSObject, ObservableObject {
     private var focusedAt: Date?
 
     /// Sets logged here that the phone has not confirmed yet.
-    private var pending: [UUID: (weight: Double, reps: Int)] = [:]
+    private var pending: [UUID: WatchLog] = [:] {
+        didSet {
+            if !isDemo { UserDefaults.standard.set(WatchWire.encode(pending), forKey: WatchWire.pending) }
+        }
+    }
     private static let savedKey = "savedWorkoutID"
     private var session: WCSession? { WCSession.isSupported() ? WCSession.default : nil }
 
@@ -53,6 +57,8 @@ final class WatchModel: NSObject, ObservableObject {
             return
         }
         guard let session else { return }
+        pending = WatchWire.decode([UUID: WatchLog].self,
+            from: UserDefaults.standard.data(forKey: WatchWire.pending)) ?? [:]
         session.delegate = self
         session.activate()
         #if DEBUG
@@ -101,10 +107,12 @@ final class WatchModel: NSObject, ObservableObject {
 
     func log(_ set: WatchSet, in entry: WatchEntry, weight: Double, reps: Int) {
         guard var current = snapshot, current.markLogged(setID: set.id, weight: weight, reps: reps) else { return }
-        pending[set.id] = (weight, reps)
+        guard let workoutID = current.active?.id else { return }
+        let date = Date()
+        pending[set.id] = WatchLog(workoutID: workoutID, setID: set.id, weight: weight, reps: reps, at: date)
         snapshot = current
         WKInterfaceDevice.current().play(.click)
-        send(.log(setID: set.id, weight: weight, reps: reps, at: Date()))
+        send(.log(setID: set.id, weight: weight, reps: reps, at: date))
         if current.active?.setsLeft == 0 {
             rest.stop()
         } else {
@@ -137,7 +145,6 @@ final class WatchModel: NSObject, ObservableObject {
                 WKInterfaceDevice.current().play(.success)
             }
             snapshot?.active = nil
-            pending.removeAll()
             send(.finish(workoutID: active.id, at: end, savedToHealth: saved))
             isFinishing = false
         }
@@ -205,7 +212,16 @@ final class WatchModel: NSObject, ObservableObject {
             return
         }
         guard let session, let data = WatchWire.encode(command) else { return }
-        let payload: [String: Any] = [WatchWire.command: data]
+        var message: [String: Any] = [WatchWire.command: data]
+        // Replay before Finish even when it overtakes earlier WatchConnectivity transfers.
+        switch command {
+        case .finish(let id, _, _):
+            message[WatchWire.pending] = WatchWire.encode(pending.values.filter { $0.workoutID == id })
+        case .refresh:
+            message[WatchWire.pending] = WatchWire.encode(Array(pending.values.sorted { $0.at < $1.at }.prefix(100)))
+        default: break
+        }
+        let payload = message
         guard session.activationState == .activated, session.isReachable else {
             queue(command, payload)
             return
@@ -220,7 +236,7 @@ final class WatchModel: NSObject, ObservableObject {
     /// The phone is out of reach. Things already done are delivered later; requests are dropped.
     private func queue(_ command: WatchCommand, _ payload: [String: Any]) {
         switch command {
-        case .log, .finish, .tracking, .healthSaved, .swap, .later, .step, .add, .rest:
+        case .log, .finish, .tracking, .healthSaved, .healthFailed, .swap, .later, .step, .add, .rest:
             session?.transferUserInfo(payload)
         case .focus:
             break
@@ -238,6 +254,9 @@ final class WatchModel: NSObject, ObservableObject {
     }
 
     func receive(_ message: [String: Any]) {
+        if let accepted = WatchWire.decode([UUID].self, from: message[WatchWire.accepted]) {
+            for id in accepted { pending[id] = nil }
+        }
         if let options = WatchWire.decode([WatchSwapOption].self, from: message[WatchWire.swaps]) {
             swapOptions = options
         }
@@ -332,6 +351,8 @@ final class WatchModel: NSObject, ObservableObject {
                     if saved {
                         UserDefaults.standard.set(id.uuidString, forKey: Self.savedKey)
                         send(.healthSaved(workoutID: id))
+                    } else {
+                        send(.healthFailed(workoutID: id))
                     }
                     finished = FinishedInfo(workoutID: id, title: summary.title, minutes: summary.minutes,
                                             sets: summary.sets, records: summary.records,

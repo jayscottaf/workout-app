@@ -27,24 +27,29 @@ Apple Intelligence can reword the recap. The planner always supplies the next ta
 | Overtime | After the countdown ends, the timer shows how long you have gone over. You can extend or end the rest. |
 | Fix a past workout | Open a workout from the calendar or the summary, tap Edit, and change or remove a set. Personal records are worked out again afterwards. |
 | Beat last time | Every set shows what you did last time and the number that beats it. |
-| Gyms | Each gym has its own equipment list. Machines keep a separate history per machine; dumbbells, barbells and body weight share one history everywhere. |
-| Swap | One tap to an equivalent exercise that the current gym can do. The choice is remembered for that gym. |
+| Gyms | Each gym has its own equipment list. Machines keep a separate history per station. Free weights and body weight share history across gyms. Removed equipment can be restored. |
+| Swap | Choose a substitute for today or keep it as the default for that slot at this gym. A Watch swap applies to today. |
+| Changing equipment | On Back extension, tap Swap → Back extension machine to use the seated weight stack. Logged bench sets stay with the bench. Choose Just today to keep the original exercise for next time, or Always here to remember the change at this gym. During a workout, tap the gym name and then an equipment name to use it. The switch beside it changes availability. |
 | During a workout | "Later" moves an exercise to the end when its machine is busy. Add any exercise (abs included), choose 2.5, 5 or 10 lb weight steps, and tick the gym's equipment on or off, without leaving the workout. Later, steps and Add also work on the Watch. |
 | Your own exercises and machines | Not on the list? "Create your own" under Add an exercise makes a new exercise (name, muscle, what it uses, rep range), and "Add a machine that is not listed" makes a new machine. Both then work like built-in ones: suggestions, records, swaps, per-gym equipment and the Watch. Manage them in Settings. |
-| 20-minute version | Four biggest moves of the day, two sets each, shorter rest. |
-| Progress | Personal records, estimated strength chart, weekly sets per muscle group, calendar, monthly recap. |
+| 20-minute version | Use a shorter plan with two sets per move. Logged weights still guide the next visit. The full plan keeps its routine set counts and extras. |
+| Progress | Review strength, weekly volume and records. Assisted exercises chart the least help at matching reps. Timed holds track seconds. Neither adds to lifting volume. |
 | Apple Health | Reads cardio workouts (runs, walks, rides, elliptical, stairs, hikes and more) and body weight; cardio can count toward the weekly goal. Saves each lifting session as a strength workout. |
 | Streak | Counts weeks where you hit your weekly goal (default 3), not days. |
 | Pounds or kilograms | Settings → Units. Weights are always saved in pounds, so switching never changes your history; what is shown and typed, the plates (20 kg bar, kilogram plates) and the weight steps (5 lb ↔ 2.5 kg) follow the choice, on the phone and the Watch. |
-| Export | Settings → Export workouts (CSV) makes a spreadsheet of every logged set, to save to Files, AirDrop or email as a backup. |
-| Import | Settings → Import from Strong or Hevy reads either app's CSV export. Exercise names are matched to the built-in list ("Bench Press (Barbell)" is the barbell bench press); names that don't match become your own exercises. Importing the same file twice adds nothing. |
-| First run | A short setup the first time: pounds or kilograms, which routine, a weekly goal and your gym's name. |
+| Export | Settings → Export workouts (CSV) creates a spreadsheet of logged sets with separate columns for seconds and assistance where needed. |
+| Import | Review Strong or Hevy CSV files before saving. Check unlabeled units, gym, machine assignments, exercise matches and skipped rows. Workouts within a minute of an existing start are skipped. |
+| Backup | Save a private JSON copy in Settings. Restore on a fresh setup once iCloud has finished syncing. Restoring an existing workout history or custom gym is blocked. |
+| First run | Choose pounds or kilograms and a lighter or standard starting guess. Configure the routine, gym, goal and optional notifications later. |
 | Supersets | In a workout, the top menu → Superset with… pairs two exercises; logging a set jumps to the other one, and rest starts after each round. |
-| Machine settings | Notes per machine at each gym (seat 4, pin 6), shown during the workout and edited from the gym list. |
+| Machine settings | Name each station and save its notes, stack start and increment. Choose one before the first set to make it the preferred machine here. The Watch also shows setup notes. |
 | How it felt | Press and hold a logged set to mark it easy, hard or failed. All easy at the top of the range jumps two steps; a failed set holds the weight. Optional. |
-| Larger Text | Text follows the iPhone's text size, up to the largest standard size (the bigger accessibility sizes are capped there so words and the timer don't break). |
+| Larger Text | The logging screen puts the active set first for larger text and stacks the two controls at accessibility sizes. |
 | iCloud | Workouts, gyms and exercises sync through your private iCloud when it is on for the app. Routine and settings stay on the phone. |
-| Privacy | No app account, ads, analytics or tracking. Sharing a workout summary opens the system share sheet so you choose the recipient. The app policy is in `docs/privacy.md`. The website has its own policy in `site/privacy.html`. |
+| Privacy | Review the share text before choosing a recipient. Previous sets and the next plan are opt-in. The app and website policies are in docs/privacy.md and site/privacy.html. |
+
+A top set can offer a one-step change while logging. Accept it to change the next set or keep the current weight.
+When a save fails, keep the app open and use Retry save. If the saved database cannot open, logging stays paused.
 
 ## Apple Watch
 
@@ -115,8 +120,9 @@ xcodebuild test -project NextUp.xcodeproj -scheme NextUp \
   -skip-testing:NextUpUITests/MarketingShotsTests
 ```
 
-GitHub runs the rules and walkthrough on pull requests and pushes to `main`. The separate
-marketing workflow captures promotional screenshots. Test real Health permissions and
+GitHub runs the rules and walkthrough on pull requests and pushes to `main`. Both simulator jobs check the test result.
+The separate marketing workflow runs both screenshot tests.
+The integration suite exercises backup, import, late and repeated Watch logs, and a simulated disk-write failure in isolated stores. Test real Health permissions and
 Apple Intelligence on a supported device before release.
 
 ## Website and videos

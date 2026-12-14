@@ -81,7 +81,7 @@ struct ProgressScreen: View {
         .confirmationDialog("Which workout?", isPresented: Binding(
             get: { !dayChoices.isEmpty }, set: { if !$0 { dayChoices = [] } }), titleVisibility: .visible) {
             ForEach(dayChoices) { workout in
-                let sets = workout.allEntries.reduce(0) { $0 + $1.allSets.count }
+                let sets = workout.completedSets.count
                 Button("\(workout.title) · \(workout.startedAt.formatted(date: .omitted, time: .shortened)) · \(sets) \(sets == 1 ? "set" : "sets")") {
                     dayChoices = []
                     opened = workout
@@ -106,7 +106,9 @@ struct ProgressScreen: View {
                 compound[entry.historyKey] = entry.exercise?.compound ?? false
                 if labels[entry.historyKey] == nil {
                     let onMachine = entry.historyKey.contains("@") && !workout.gymName.isEmpty
-                    labels[entry.historyKey] = onMachine ? "\(entry.name) · \(workout.gymName)" : entry.name
+                    let machine = gyms.first(where: { $0.id == workout.gymID })?.allEquipment.first(where: { $0.id == entry.equipmentID })
+                    let station = machine?.name ?? entry.equipmentName
+                    labels[entry.historyKey] = onMachine ? [entry.name, workout.gymName, station].filter { !$0.isEmpty }.joined(separator: " · ") : entry.name
                 }
             }
         }
@@ -123,11 +125,15 @@ struct ProgressScreen: View {
     private func strengthCard(finished: [Workout], history: History) -> some View {
         let options = liftOptions(finished)
         if let chosen = options.first(where: { $0.id == selectedKey }) ?? options.first {
-            let points = Stats.strengthSeries(history.sessions(for: chosen.id)).enumerated().map { StrengthPoint(index: $0.offset, date: $0.element.date, value: $0.element.value) }
+            let assisted = ExerciseCatalog.exercise(chosen.id.components(separatedBy: "@")[0])?.isAssisted == true
+            let sessions = history.sessions(for: chosen.id)
+            let reps = sessions.first?.sets.first?.reps ?? 0
+            let series = assisted ? Stats.assistanceSeries(sessions, reps: reps) : Stats.strengthSeries(sessions)
+            let points = series.enumerated().map { StrengthPoint(index: $0.offset, date: $0.element.date, value: $0.element.value) }
             let ticks = Self.dateTicks(points)
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top) {
-                    CapsLabel("Estimated strength")
+                    CapsLabel(assisted ? "Help at \(reps) reps" : "Estimated strength")
                     Spacer()
                     Menu {
                         ForEach(options) { option in
@@ -135,7 +141,7 @@ struct ProgressScreen: View {
                         }
                     } label: {
                         HStack(spacing: 4) {
-                            Text(chosen.label).lineLimit(1)
+                            Text(chosen.label).lineLimit(3).multilineTextAlignment(.trailing)
                             Image(systemName: "chevron.down")
                         }
                         .scaledFont(13, weight: .bold)
@@ -151,16 +157,16 @@ struct ProgressScreen: View {
                         Text("\(Int(Units.shown(latest.value).rounded())) \(Units.symbol)").scaledFont(28, weight: .heavy, design: .rounded)
                         Text(changeText(first: first, latest: latest, count: points.count))
                             .scaledFont(14, weight: .bold)
-                            .foregroundStyle(latest.value >= first.value ? Theme.volt : Theme.muted)
+                            .foregroundStyle((assisted ? latest.value <= first.value : latest.value >= first.value) ? Theme.volt : Theme.muted)
                     }
                 }
 
                 Chart(points) { point in
-                    LineMark(x: .value("Session", point.index), y: .value("Estimated max", Units.shown(point.value)))
+                    LineMark(x: .value("Session", point.index), y: .value(assisted ? "Assistance" : "Estimated max", Units.shown(point.value)))
                         .foregroundStyle(Theme.volt)
                         .interpolationMethod(.monotone)
                         .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-                    PointMark(x: .value("Session", point.index), y: .value("Estimated max", Units.shown(point.value)))
+                    PointMark(x: .value("Session", point.index), y: .value(assisted ? "Assistance" : "Estimated max", Units.shown(point.value)))
                         .foregroundStyle(Theme.volt)
                         .symbolSize(28)
                 }
@@ -198,10 +204,10 @@ struct ProgressScreen: View {
                             }
                     }
                 }
-                .accessibilityLabel("Chart of estimated strength for \(chosen.label) over \(points.count) sessions")
+                .accessibilityLabel("Chart of \(assisted ? "assistance" : "estimated strength") for \(chosen.label) over \(points.count) sessions")
                 .accessibilityIdentifier("strengthChart")
 
-                Text("The most you could likely lift once, worked out from your sets. Tap a point to open that workout.")
+                Text(assisted ? "Least assistance for \(reps) reps each session. Less help means progress. Tap a point to see the workout." : "The most you could likely lift once, worked out from your sets. Tap a point to open that workout.")
                     .scaledFont(13)
                     .foregroundStyle(Theme.muted)
             }

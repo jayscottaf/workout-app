@@ -77,7 +77,18 @@ enum Planner {
     static func equipment(for exercise: ExerciseDef, gym: GymInfo?, history: History) -> EquipmentInfo? {
         guard let gym else { return nil }
         let matches = gym.equipment.filter { $0.typeID == exercise.equipment }
-        return matches.first { history.hasHistory(HistoryKey.make(exerciseID: exercise.id, equipment: $0)) } ?? matches.first
+        guard matches.count > 1, exercise.equipmentType.category == .machine else { return matches.first }
+        if let preferred = matches.first(where: \.preferred) { return preferred }
+        // Never depend on storage order. Prefer the most recently used physical station.
+        let stations = matches.sorted { $0.id.uuidString < $1.id.uuidString }
+        for workout in history.workouts where workout.gymID == gym.id {
+            for entry in workout.entries.reversed() where entry.exerciseID == exercise.id && !entry.sets.isEmpty {
+                if let station = stations.first(where: { HistoryKey.make(exerciseID: exercise.id, equipment: $0) == entry.historyKey }) {
+                    return station
+                }
+            }
+        }
+        return stations.first(where: \.confirmed) ?? stations.first
     }
 
     // MARK: planning
@@ -138,15 +149,16 @@ enum Planner {
 
     static func planExercise(_ exercise: ExerciseDef, slotID: String?, gym: GymInfo?, history: History,
                              rangeOverrides: [String: ClosedRange<Int>] = [:], quick: Bool = false,
-                             now: Date = Date()) -> PlannedExercise {
-        let equipment = equipment(for: exercise, gym: gym, history: history)
+                             now: Date = Date(), station: EquipmentInfo? = nil) -> PlannedExercise {
+        let equipment = station ?? equipment(for: exercise, gym: gym, history: history)
         let key = HistoryKey.make(exerciseID: exercise.id, equipment: equipment)
         let range = rangeOverrides[exercise.id] ?? exercise.range
         let increment = equipment?.increment ?? exercise.equipmentType.step
         let start = equipment?.start ?? 0
         let suggestion = Progression.suggest(sessions: history.sessions(for: key), range: range, increment: increment, start: start,
                                              starterWeight: StarterWeights.weight(for: exercise), bodyweight: exercise.isBodyweight,
-                                             timed: exercise.isTimed, assisted: exercise.isAssisted, setCount: quick ? 2 : nil, now: now)
+                                             timed: exercise.isTimed, assisted: exercise.isAssisted, setCount: quick ? 2 : history.fullCount(for: key, gymID: gym?.id, routine: slotID != nil),
+                                             now: now)
         return PlannedExercise(exercise: exercise, slotID: slotID, equipment: equipment, historyKey: key, range: range,
                                increment: increment, start: start, restSeconds: quick ? 60 : exercise.restSeconds, suggestion: suggestion)
     }
@@ -170,10 +182,12 @@ enum Planner {
             let key = HistoryKey.make(exerciseID: candidate.id, equipment: equipment)
             let lastSet = history.sessions(for: key).first?.sets.first
             var score = (samePattern ? 4 : 0) + (sameMuscle ? 2 : 0)
+            if candidate.id == exercise.equipmentAlternative?.id { score += 4 }
             if lastSet != nil { score += 1 }
+            if equipment?.confirmed == false { score -= 2 }
             if candidate.compound == exercise.compound { score += 1 }
             let option = SwapOption(exercise: candidate, equipment: equipment, historyKey: key, isBestMatch: false,
-                                    detail: swapDetail(candidate, lastSet: lastSet))
+                                    detail: swapDetail(candidate, lastSet: lastSet, station: equipment))
             return (score, option)
         }
         // Ties: the everyday exercises before the rest of the library, then by name.
@@ -201,7 +215,11 @@ enum Planner {
             for entry in workout.entries where !entry.sets.isEmpty && !excluding.contains(entry.exerciseID) {
                 guard let exercise = ExerciseCatalog.exercise(entry.exerciseID), !ExerciseCatalog.isRetired(exercise.id),
                       group == nil || exercise.muscle.group == group, isAvailable(exercise, gym: gym) else { continue }
-                let best = entry.sets.max { ($0.weight, $0.reps) < ($1.weight, $1.reps) } ?? entry.sets[0]
+                if atThisGym, exercise.equipmentType.category == .machine, let gym,
+                   let station = equipment(for: exercise, gym: gym, history: history),
+                   entry.historyKey.contains("@"),
+                   HistoryKey.make(exerciseID: exercise.id, equipment: station) != entry.historyKey { continue }
+                let best = Stats.bestSet(entry.sets, assisted: exercise.isAssisted) ?? entry.sets[0]
                 if atThisGym, !seenHere.contains(exercise.id) {
                     seenHere.insert(exercise.id)
                     here.append(RecentUse(exercise: exercise, date: workout.date, atThisGym: true, lastSet: best))
@@ -225,17 +243,21 @@ enum Planner {
         return Array((all.filter { !ExerciseCatalog.moreIDs.contains($0.id) } + all.filter { ExerciseCatalog.moreIDs.contains($0.id) }).prefix(6))
     }
 
-    private static func swapDetail(_ exercise: ExerciseDef, lastSet: SetRecord?) -> String {
+    private static func swapDetail(_ exercise: ExerciseDef, lastSet: SetRecord?, station: EquipmentInfo?) -> String {
         let type = exercise.equipmentType
         switch type.category {
         case .machine:
-            if let lastSet { return "\(type.loading) · last time here \(Fmt.lb(lastSet.weight)) × \(lastSet.reps)" }
-            return "New machine for you · start light and learn it"
+            let name = station?.name ?? type.loading
+            if let lastSet {
+                let amount = exercise.isAssisted ? "\(Fmt.lb(lastSet.weight)) help × \(lastSet.reps)" : SetCount.amount(weight: lastSet.weight, count: lastSet.reps, timed: exercise.isTimed)
+                return "\(name) · last time \(amount)"
+            }
+            return station?.confirmed == false ? "\(name) · check availability" : "\(name) · first time here"
         case .freeWeight:
             if let lastSet { return "Free weight · same history at every gym · \(Fmt.lb(lastSet.weight)) × \(lastSet.reps)" }
             return "Free weight · no history yet"
         case .bodyweight:
-            if let lastSet { return "Body weight · last time \(lastSet.reps) reps" }
+            if let lastSet { return "Last time \(SetCount.amount(weight: lastSet.weight, count: lastSet.reps, timed: exercise.isTimed))" }
             return "Body weight · no history yet"
         }
     }

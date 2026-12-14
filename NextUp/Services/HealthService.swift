@@ -122,37 +122,32 @@ final class HealthService: ObservableObject {
         }
     }
 
-    /// Save a finished lifting session to Apple Health as a strength training workout.
-    /// A session this app already saved with the same start time (finished, then reopened) is replaced.
-    func saveLifting(start: Date, end: Date) async -> Bool {
-        guard !demo else { return false }
+    private var saving = Set<UUID>()
+
+    /// Phone and Watch use one stable sync identifier. Only a newer finish supersedes a saved workout.
+    func saveLifting(id: UUID, start: Date, end: Date) async -> Bool {
+        guard !demo, saving.insert(id).inserted else { return false }
+        defer { saving.remove(id) }
         checkSaving()
         guard connected, isAvailable, savingAllowed, end > start else { return false }
-        await removeSavedLifting(startingAt: start)
         let configuration = HKWorkoutConfiguration()
         configuration.activityType = .traditionalStrengthTraining
         let builder = HKWorkoutBuilder(healthStore: store, configuration: configuration, device: .local())
         do {
             try await builder.beginCollection(at: start)
+            try await builder.addMetadata([
+                HKMetadataKeySyncIdentifier: "NextUp." + id.uuidString,
+                HKMetadataKeySyncVersion: NSNumber(value: Int64(end.timeIntervalSince1970 * 1000))
+            ])
             try await builder.endCollection(at: end)
-            _ = try await builder.finishWorkout()
+            guard try await builder.finishWorkout() != nil else { return false }
+            lastError = nil
             return true
         } catch {
+            builder.discardWorkout()
             lastError = error.localizedDescription
             return false
         }
-    }
-
-    private func removeSavedLifting(startingAt start: Date) async {
-        let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
-            HKQuery.predicateForWorkouts(with: .traditionalStrengthTraining),
-            HKQuery.predicateForObjects(from: HKSource.default()),
-            HKQuery.predicateForSamples(withStart: start.addingTimeInterval(-1), end: start.addingTimeInterval(1),
-                                        options: .strictStartDate),
-        ])
-        guard let earlier = try? await run(type: HKObjectType.workoutType(), predicate: predicate, limit: 10),
-              !earlier.isEmpty else { return }
-        try? await store.delete(earlier)
     }
 
     // MARK: queries

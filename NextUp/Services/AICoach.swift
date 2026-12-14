@@ -126,17 +126,18 @@ extension CoachBrief {
 }
 
 extension WorkoutShareText {
-    static func make(_ workout: Workout, input: CoachBrief.Input) -> String {
+    static func make(_ workout: Workout, input: CoachBrief.Input, includePrevious: Bool = false) -> String {
         let exercises = input.exercises.map {
-            Exercise(name: $0.name, sets: $0.sets, timed: $0.timed, range: $0.range, lastTime: $0.last?.sets, settings: "")
+            Exercise(name: $0.name, sets: $0.sets, timed: $0.timed, range: $0.range, lastTime: includePrevious ? $0.last?.sets : nil, settings: "", assisted: $0.assisted)
         }
         // Keep private machine notes and the gym name out of the share sheet.
         let shareable = input.exercises.map { exercise in
             var copy = exercise
             copy.settings = ""
+            copy.machine = ""
             return copy
         }
         return make(title: input.title, date: workout.startedAt, gymName: "", minutes: input.minutes,
-                    exercises: exercises, nextTime: CoachBrief.tip(shareable))
+                    exercises: exercises, nextTime: includePrevious ? CoachBrief.tip(shareable) : "")
     }
 }

@@ -16,6 +16,8 @@ struct ExportSet: Equatable {
     var weight: Double
     var reps: Int
     var pr: PRKind?
+    var timed = false
+    var assisted = false
 }
 
 /// Your workout history as a CSV file that opens in Numbers, Excel or Google Sheets.
@@ -32,14 +34,21 @@ enum Export {
         formatter.timeZone = timeZone
         formatter.dateFormat = "yyyy-MM-dd HH:mm"
 
+        var columns = header(unit)
+        if sets.contains(where: \.timed) { columns.append("Seconds") }
+        if sets.contains(where: \.assisted) { columns.append("Assistance (" + unit.symbol + ")") }
         let rows = sets.sorted { ($0.date, $0.exercise, $0.setNumber) < ($1.date, $1.exercise, $1.setNumber) }.map { set in
-            [formatter.string(from: set.date), set.workout, set.gym, set.exercise, set.muscle,
+            var row = [formatter.string(from: set.date), set.workout, set.gym, set.exercise, set.muscle,
              set.compound ? "Yes" : "No", set.equipment, String(set.setNumber),
-             set.weight > 0 ? Units.number(set.weight, in: unit) : "Body weight", String(set.reps),
-             Units.number(set.weight * Double(set.reps), in: unit), set.pr.map(prText) ?? ""]
+             set.assisted ? "" : (set.weight > 0 ? Units.number(set.weight, in: unit) : "Body weight"),
+             set.timed ? "" : String(set.reps),
+             (set.timed || set.assisted) ? "" : Units.number(set.weight * Double(set.reps), in: unit), set.pr.map(prText) ?? ""]
+            if columns.contains("Seconds") { row.append(set.timed ? String(set.reps) : "") }
+            if columns.last?.hasPrefix("Assistance") == true { row.append(set.assisted ? Units.number(set.weight, in: unit) : "") }
+            return row
         }
         // CRLF line endings are what spreadsheet apps expect.
-        return ([header(unit)] + rows).map { $0.map(field).joined(separator: ",") }.joined(separator: "\r\n") + "\r\n"
+        return ([columns] + rows).map { $0.map(field).joined(separator: ",") }.joined(separator: "\r\n") + "\r\n"
     }
 
     /// "Next Up workouts 2026-11-27.csv"
@@ -55,6 +64,8 @@ enum Export {
         switch kind {
         case .weight: return "Heaviest weight"
         case .reps: return "Most reps"
+        case .hold: return "Longest hold"
+        case .assistance: return "Least assistance"
         case .strength: return "Best estimated strength"
         }
     }
@@ -63,7 +74,7 @@ enum Export {
     /// with = + - or @ gets a leading apostrophe so a spreadsheet shows it as text, not a formula.
     static func field(_ value: String) -> String {
         var v = value
-        if let first = v.first, "=+-@".contains(first) { v = "'" + v }
+        if let first = v.trimmingCharacters(in: .whitespacesAndNewlines).first, "=+-@".contains(first) { v = "'" + v }
         guard v.contains(where: { $0 == "," || $0 == "\"" || $0 == "\n" || $0 == "\r" }) else { return v }
         return "\"" + v.replacingOccurrences(of: "\"", with: "\"\"") + "\""
     }

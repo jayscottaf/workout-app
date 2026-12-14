@@ -9,9 +9,9 @@ Next Up is a workout log for iPhone and Apple Watch. The short version: your wor
 
 ## What the app stores
 
-The workouts you log (exercises, sets, weights, reps and dates), your gyms and their equipment, the exercises and machines you add, and your settings (such as your weekly goal and rest timer). All of this is saved on your iPhone and shared with your own Apple Watch so you can log from your wrist. If iCloud is turned on for the app, your workouts, gyms and exercises are also kept in your own private iCloud account so they appear on your other iPhones and survive a new phone. Only you can see that copy; the developer cannot. Your settings stay on the iPhone. Data on the iPhone is removed if you delete the app, and the iCloud copy can be deleted in iPhone Settings, under your name, iCloud.
+Next Up saves your workouts, exercises, gyms and equipment on your iPhone. When available, private iCloud sync can also keep those records on your other iPhones. Routine and device preferences stay local unless you export a backup. Your paired Apple Watch receives workout details, including machine settings, and can hold unsent sets until the phone confirms them. Deleting the app removes its local data. Manage iCloud data in your Apple account settings.
 
-Setup and Settings also ask an optional question about your sex. If you answer it, the answer is used for one thing only: with Female picked, the first suggested weight for an exercise you have never logged starts lighter. It is kept only on your iPhone. It is not sent to your Apple Watch, not stored in iCloud, not included in exports, and never sent to the developer or anyone else. You can change it, or set it back to Prefer not to say, at any time in Settings.
+Choose Lighter or Standard to set the first suggested weight. When you upgrade, Next Up converts the old optional setup answer into a starting preference on this iPhone and removes the old answer. The preference is included if you save a backup.
 
 ## Apple Health
 
@@ -21,11 +21,11 @@ Information from Apple Health is used only to show it to you inside the app. It 
 
 ## Coaching and sharing
 
-On supported iPhones, Apple Intelligence can rephrase a workout summary on the device. Next Up calculates the next target locally. You can turn the coach verdict off in Settings. If you choose Share workout summary, the system share sheet lets you send the workout title, date, duration, exercise names, sets, effort, records, previous results and next target to an app or recipient you select. The text omits the gym field, machine notes and Apple Health data. The receiving service’s privacy policy applies to what you choose to send.
+On supported iPhones, Apple Intelligence can rephrase your summary on the device. The app calculates the next target locally. You can turn off the verdict in Settings. Share workout summary lets you review the title, date, duration, exercises, sets, effort and records before selecting a recipient. You can add previous sets and your next plan. The text omits the gym field, machine notes and Health data. Review any personal details you typed in exercise names or workout titles. The receiving service’s privacy policy applies to what you send.
 
 ## Exporting your data
 
-Settings has an option to export your workouts as a spreadsheet file, and to import a file exported from another workout app. Both happen only when you ask, on your iPhone. An exported file goes only where you choose to send or save it.
+You can export logged sets as a spreadsheet or review a Strong or Hevy file before importing it. Save a backup creates a readable JSON file containing workouts, gym and station names, notes, exercises, your routine and training preferences. It records whether a workout was saved to Health. It excludes Health samples and permissions. Keep this file somewhere private and delete copies you no longer need. You decide where to save or share the files.
 
 ## Children
 

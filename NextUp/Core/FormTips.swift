@@ -173,6 +173,11 @@ enum FormTips {
             "Lower with a flat back, then rise to a straight line",
             "Stop at straight, don't arch past it at the top",
         ],
+        "machine_back_ext": [
+            "Check the setup diagram on the seated machine",
+            "Note your seat and back pad settings for next time",
+            "Log the weight selected on the stack",
+        ],
         "face_pull": [
             "Set the rope at about eye level",
             "Pull toward your face, hands ending beside your ears",

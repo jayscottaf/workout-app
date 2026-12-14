@@ -211,7 +211,7 @@ struct LoggingView: View {
     }
 
     private func topBar(entries: [ExerciseEntry], position: Int) -> some View {
-        VStack(spacing: 12) {
+        VStack(spacing: dynamicTypeSize.isAccessibilitySize ? 2 : 12) {
             HStack {
                 Button("Finish") { requestFinish() }
                     .buttonStyle(ChipButtonStyle())
@@ -872,7 +872,7 @@ struct LoggingView: View {
     }
 
     private func activeCard(_ set: SetEntry, entry: ExerciseEntry, history: History) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: dynamicTypeSize.isAccessibilitySize ? 5 : 9) {
             let count = entry.allSets.count
             let badge = CapsLabel("Set \(set.index + 1) of \(count)", color: Theme.volt)
                 .padding(.horizontal, 9).padding(.vertical, 6)
@@ -886,7 +886,7 @@ struct LoggingView: View {
                 .scaledFont(14)
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
-            VStack(spacing: 8) {
+            VStack(spacing: dynamicTypeSize.isAccessibilitySize ? 4 : 8) {
                 stepper(value: set.weight <= 0 && entry.exercise?.isAssisted != true ? "BW" : (entry.isBodyweight ? "+" : "") + Fmt.weight(set.weight),
                         unit: entry.exercise?.isAssisted == true ? "\(Units.symbol) help" : set.weight <= 0 ? "body weight" : (entry.isBodyweight ? "\(Units.symbol) held" : Units.symbol),
                         lessLabel: "Lower weight by \(Fmt.weight(entry.increment)) \(Units.spoken)",
@@ -1037,16 +1037,24 @@ struct LoggingView: View {
                 Haptics.tap()
             }
             TypeableValue(label: typeLabel, onType: onType) {
-                VStack(spacing: 0) {
-                    Text(value)
-                        .scaledFont(34, weight: .bold, design: .rounded)
-                        .monospacedDigit()
-                        .minimumScaleFactor(0.6)
-                        .lineLimit(1)
-                    Text(unit)
-                        .scaledFont(12, weight: .semibold)
-                        .foregroundStyle(Theme.muted)
-                        .lineLimit(1)
+                let number = Text(value)
+                    .scaledFont(34, weight: .bold, design: .rounded)
+                    .monospacedDigit()
+                    .minimumScaleFactor(0.6)
+                    .lineLimit(1)
+                let label = Text(unit)
+                    .scaledFont(12, weight: .semibold)
+                    .foregroundStyle(Theme.muted)
+                // Save two lines on small phones with large text. Longer units and
+                // decimal weights can still use the full width on separate lines.
+                ViewThatFits(in: .horizontal) {
+                    if dynamicTypeSize.isAccessibilitySize {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            number
+                            label
+                        }.fixedSize(horizontal: true, vertical: false)
+                    }
+                    VStack(spacing: 0) { number; label }
                 }
                 .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44)
             }
@@ -1055,8 +1063,8 @@ struct LoggingView: View {
                 Haptics.tap()
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.horizontal, dynamicTypeSize.isAccessibilitySize ? 6 : 12)
+        .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 3 : 8)
         .background(Theme.surface2, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 

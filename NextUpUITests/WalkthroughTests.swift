@@ -463,8 +463,27 @@ final class WalkthroughTests: XCTestCase {
             XCTAssertTrue(app.buttons["logSet"].waitForExistence(timeout: 10))
             shot("52-\(label)-logging")
             let log = app.buttons["logSet"]
-            XCTAssertTrue(log.isHittable)
-            XCTAssertLessThanOrEqual(log.frame.maxY, app.frame.maxY - 20, "Keep the full button above the home indicator")
+            func checkLogButton() {
+                XCTAssertTrue(log.isHittable, "Log set must be tappable without scrolling at \(label) size")
+                XCTAssertLessThanOrEqual(log.frame.maxY, app.frame.maxY - 20, "Keep the full button above the home indicator")
+            }
+            checkLogButton()
+            if !size.isEmpty {
+                // A wider number can cause the unit to wrap and push Log set off a short screen.
+                let weight = app.buttons["typeWeight"]
+                XCTAssertTrue(weight.isHittable)
+                weight.tap()
+                let field = app.alerts.textFields.firstMatch
+                XCTAssertTrue(field.waitForExistence(timeout: 5))
+                field.tap()
+                field.typeText("127.5")
+                // UIKit can expose the same alert action as both a parent and child button.
+                app.alerts.buttons.matching(identifier: "setTypedWeight").firstMatch.tap()
+                XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 5))
+                XCTAssertTrue(weight.label.hasPrefix("Weight: 127.5 "))
+                shot("52-large-text-decimal")
+                checkLogButton()
+            }
             log.tap()
             XCTAssertTrue(app.staticTexts["REST"].waitForExistence(timeout: 5))
             shot("53-\(label)-rest")

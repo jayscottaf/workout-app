@@ -5,15 +5,15 @@ import XCTest
 final class MarketingShotsTests: XCTestCase {
 
     override func setUp() {
-        continueAfterFailure = true
+        continueAfterFailure = false
     }
 
     @MainActor
     func testMarketingShots() {
         let app = XCUIApplication()
-        app.launchArguments = ["-demoData"]
+        app.launchArguments = ["-demoData", "-weightUnit", "lb"]
         app.launch()
-        guard app.buttons["startWorkout"].waitForExistence(timeout: 30) else { return }
+        XCTAssertTrue(app.buttons["startWorkout"].waitForExistence(timeout: 30))
         sleep(1)
         shot("m01-today")
         app.swipeUp(); sleep(1)
@@ -46,7 +46,7 @@ final class MarketingShotsTests: XCTestCase {
 
         // Workout: first set pre-filled with last time's numbers.
         app.buttons["startWorkout"].tap()
-        guard app.buttons["logSet"].waitForExistence(timeout: 10) else { return }
+        XCTAssertTrue(app.buttons["logSet"].waitForExistence(timeout: 10))
         sleep(1)
         shot("m10-logging")
         app.swipeUp(); sleep(1)
@@ -91,50 +91,10 @@ final class MarketingShotsTests: XCTestCase {
             if app.staticTexts["BEST MATCH"].exists { app.swipeDown(velocity: .fast); sleep(1) }
         }
 
-        // Add a Smith machine exercise: plates per side and the bar weight.
-        if app.buttons["addMenu"].exists {
-            app.buttons["addMenu"].tap()
-            if app.buttons["Add an exercise"].waitForExistence(timeout: 3) {
-                app.buttons["Add an exercise"].tap()
-                if app.textFields["exerciseSearch"].waitForExistence(timeout: 5) {
-                    sleep(1)
-                    shot("m16-library")
-                    let field = app.textFields["exerciseSearch"]
-                    field.tap(); field.typeText("smith front squat")
-                    let smith = app.buttons["add-smith_front_squat"]
-                    if smith.waitForExistence(timeout: 5) {
-                        smith.tap(); sleep(2)
-                        // The added exercise may need opening from the list.
-                        let platesLine = app.otherElements["platesLine"]
-                        if !platesLine.exists, app.staticTexts["Smith machine front squat"].exists {
-                            app.staticTexts["Smith machine front squat"].firstMatch.tap(); sleep(1)
-                        }
-                        shot("m17-smith")
-                        if app.buttons["smithBarMenu"].exists {
-                            app.buttons["smithBarMenu"].tap(); sleep(1)
-                            shot("m18-smith-bar-menu")
-                            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap(); sleep(1)
-                        }
-                    }
-                }
-            }
-        }
+        XCTAssertTrue(app.staticTexts["BEST MATCH"].waitForNonExistence(timeout: 5))
+        addSmithAndCheckPlates(in: app, captureLibrary: true)
 
-        // Finish: summary with muscles worked.
-        if app.buttons["finishWorkout"].exists {
-            app.buttons["finishWorkout"].tap()
-            let confirm = app.buttons["Finish workout"]
-            if confirm.waitForExistence(timeout: 3) { confirm.tap() }
-            if app.buttons["summaryDone"].waitForExistence(timeout: 10) {
-                sleep(1)
-                shot("m20-summary")
-                app.swipeUp(); sleep(1)
-                shot("m21-summary-more")
-                app.swipeUp(); sleep(1)
-                shot("m22-summary-more2")
-                app.buttons["summaryDone"].tap()
-            }
-        }
+        finishAndCaptureSummary(in: app)
 
         // Today after: streak and what's next.
         if app.buttons["startWorkout"].waitForExistence(timeout: 10) {
@@ -171,64 +131,19 @@ final class MarketingShotsTests: XCTestCase {
     @MainActor
     func testMarketingShots2() {
         let app = XCUIApplication()
-        app.launchArguments = ["-demoData"]
+        app.launchArguments = ["-demoData", "-weightUnit", "lb"]
         app.launch()
-        guard app.buttons["startWorkout"].waitForExistence(timeout: 30) else { return }
+        XCTAssertTrue(app.buttons["startWorkout"].waitForExistence(timeout: 30))
         app.buttons["startWorkout"].tap()
-        guard app.buttons["logSet"].waitForExistence(timeout: 10) else { return }
+        XCTAssertTrue(app.buttons["logSet"].waitForExistence(timeout: 10))
         app.buttons["logSet"].tap()
         if app.buttons["setRest"].waitForExistence(timeout: 3) { app.endRest() }
         app.buttons["logSet"].tap()
         if app.buttons["setRest"].waitForExistence(timeout: 3) { app.endRest() }
 
-        // Smith machine: plates per side and the bar weight.
-        app.buttons["addMenu"].tap()
-        if app.buttons["Add an exercise"].waitForExistence(timeout: 3) {
-            app.buttons["Add an exercise"].tap()
-            let field = app.textFields["exerciseSearch"]
-            if field.waitForExistence(timeout: 5) {
-                field.tap(); field.typeText("smith front squat\n")
-                sleep(1)
-                let smith = app.buttons["add-smith_front_squat"]
-                if smith.waitForExistence(timeout: 5) {
-                    if !smith.isHittable { app.swipeDown() }
-                    smith.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-                    sleep(2)
-                    shot("m17-after-add")
-                }
-            }
-        }
-        if app.textFields["exerciseSearch"].exists { app.swipeDown(velocity: .fast); sleep(1) }
-        // Open the Smith exercise if it isn't the current one.
-        for _ in 0..<8 where !app.otherElements["platesLine"].exists && !app.buttons["smithBarMenu"].exists {
-            let name = app.staticTexts["Smith machine front squat"].firstMatch
-            if name.exists && name.isHittable { name.tap(); sleep(1); break }
-            app.swipeUp()
-        }
-        sleep(1)
-        shot("m17-smith")
-        if app.buttons["smithBarMenu"].exists {
-            app.buttons["smithBarMenu"].tap(); sleep(1)
-            shot("m18-smith-bar-menu")
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap(); sleep(1)
-        }
-        for _ in 0..<4 where !app.buttons["finishWorkout"].isHittable { app.swipeDown() }
+        addSmithAndCheckPlates(in: app, captureLibrary: false)
 
-        // Finish: summary with muscles worked.
-        if app.buttons["finishWorkout"].exists {
-            app.buttons["finishWorkout"].tap()
-            let confirm = app.buttons["Finish workout"]
-            if confirm.waitForExistence(timeout: 3) { confirm.tap() }
-            if app.buttons["summaryDone"].waitForExistence(timeout: 10) {
-                sleep(1)
-                shot("m20-summary")
-                app.swipeUp(); sleep(1)
-                shot("m21-summary-more")
-                app.swipeUp(); sleep(1)
-                shot("m22-summary-more2")
-                app.buttons["summaryDone"].tap()
-            }
-        }
+        finishAndCaptureSummary(in: app)
         if app.buttons["startWorkout"].waitForExistence(timeout: 10) {
             sleep(1)
             shot("m23-today-after")
@@ -249,6 +164,58 @@ final class MarketingShotsTests: XCTestCase {
             app.swipeUp(); sleep(1)
             shot("m42-gym-detail-more")
         }
+    }
+
+    @MainActor
+    private func finishAndCaptureSummary(in app: XCUIApplication) {
+        app.buttons["finishWorkout"].tap()
+        let confirm = app.buttons["Finish workout"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        let done = app.buttons["summaryDone"]
+        XCTAssertTrue(done.waitForExistence(timeout: 10))
+        sleep(1)
+        shot("m20-summary")
+        app.swipeUp(); sleep(1)
+        shot("m21-summary-more")
+        app.swipeUp(); sleep(1)
+        shot("m22-summary-more2")
+        done.tap()
+    }
+
+    /// The demo gym can show an installed machine or offer to add it in the library.
+    /// Require the actual exercise, plates and bar picker before returning to Finish.
+    @MainActor
+    private func addSmithAndCheckPlates(in app: XCUIApplication, captureLibrary: Bool) {
+        app.buttons["addMenu"].tap()
+        let add = app.buttons["Add an exercise"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        add.tap()
+        let field = app.textFields["exerciseSearch"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        if captureLibrary { shot("m16-library") }
+        field.tap()
+        field.typeText("smith front squat\n")
+        let smith = app.buttons.matching(NSPredicate(
+            format: "identifier == %@ OR identifier == %@",
+            "add-smith_front_squat", "addNew-smith_front_squat"
+        )).firstMatch
+        XCTAssertTrue(smith.waitForExistence(timeout: 10))
+        smith.tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Smith machine front squat"].firstMatch.waitForExistence(timeout: 10))
+        if !captureLibrary { shot("m17-after-add") }
+        let bar = app.buttons["smithBarMenu"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["platesLine"].firstMatch.exists)
+        shot("m17-smith")
+        bar.tap()
+        let choice = app.buttons["25 lb bar"].firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 5))
+        shot("m18-smith-bar-menu")
+        choice.tap()
+        XCTAssertTrue(choice.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["finishWorkout"].isHittable)
     }
 
     private func shot(_ name: String) {

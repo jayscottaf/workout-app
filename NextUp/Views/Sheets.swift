@@ -156,6 +156,7 @@ struct SettingsView: View {
     @AppStorage("keptPairs") private var keptPairs = ""
     @AppStorage(CoachSetting.enabledKey) private var coachEnabled = false
     @AppStorage(CoachSetting.timeKey) private var coachMinute = CoachSetting.defaultTime
+    @AppStorage(AICoach.settingKey) private var coachVerdict = true
     @State private var coachBlocked = false
     @Query(sort: \Workout.startedAt, order: .reverse) private var workouts: [Workout]
 
@@ -290,6 +291,10 @@ extension SettingsView {
     @ViewBuilder
     var coachSection: some View {
         Section {
+            if AICoach.isAvailable {
+                Toggle("Verdict after each workout", isOn: $coachVerdict)
+                    .accessibilityIdentifier("coachVerdictSetting")
+            }
             Toggle("Coach nudges", isOn: Binding(
                 get: { coachEnabled },
                 set: { on in
@@ -326,7 +331,7 @@ extension SettingsView {
         } header: {
             Text("Coach")
         } footer: {
-            Text("A short, encouraging note when you've gone a day or so longer than usual without training: a record to beat, how last time went, your streak, or a quick pep talk. At most one a day, at the time you pick. If a few go by without a workout, they space out and then stop until you train again. Everything stays on this iPhone.")
+            Text((AICoach.isAvailable ? "The verdict is a two-line take on each workout, one tip for next time, and a heads-up when your split misses a muscle. Apple Intelligence writes it on this iPhone from the app's own numbers; nothing is sent anywhere.\n\nNudges: a" : "A") + " short, encouraging note when you've gone a day or so longer than usual without training: a record to beat, how last time went, your streak, or a quick pep talk. At most one a day, at the time you pick. If a few go by without a workout, they space out and then stop until you train again. Everything stays on this iPhone.")
         }
     }
 

@@ -42,6 +42,8 @@ enum RestSetting {
 @MainActor
 final class RestClock: ObservableObject {
     @Published var remaining: TimeInterval = 0
+    /// Seconds since the countdown reached zero, while the bar stays up counting "+0:01", "+0:02"…
+    @Published var overtime: TimeInterval = 0
 }
 
 /// The automatic rest countdown that starts when a set is logged.
@@ -54,7 +56,16 @@ final class RestTimer: ObservableObject {
     private(set) var remaining: TimeInterval = 0 {
         didSet { if clock.remaining != remaining { clock.remaining = remaining } }
     }
+    /// Seconds since the countdown reached zero (0 while it is still counting down).
+    private(set) var overtime: TimeInterval = 0 {
+        didSet { if clock.overtime != overtime { clock.overtime = overtime } }
+    }
+    /// After rest ends the bar keeps counting up for this long, then goes away by itself.
+    static let overtimeLimit: TimeInterval = 10 * 60
     let clock = RestClock()
+    /// Goes up each time a new rest starts, so the workout screen can scroll the next set into view
+    /// even when the bar was already up (counting past the end of the last rest).
+    @Published private(set) var startCount = 0
     @Published private(set) var total: TimeInterval = 0
     /// The exercises this rest follows (two for a superset), so Set rest knows which one to remember the time for.
     /// Empty when the rest was started on the Watch.
@@ -119,9 +130,18 @@ final class RestTimer: ObservableObject {
     }
 
     var isRunning: Bool { endDate != nil }
-    var progress: Double { total > 0 ? min(1, max(0, 1 - remaining / total)) : 0 }
+    /// The countdown reached zero and the bar is counting up past it.
+    var isOver: Bool { isRunning && remaining <= 0 }
+    var progress: Double { isOver ? 1 : total > 0 ? min(1, max(0, 1 - remaining / total)) : 0 }
 
-    var text: String {
+    /// "1:27" while counting down, then "+0:01", "+0:02"… once rest is over.
+    var text: String { Self.text(remaining: remaining, overtime: overtime, isOver: isOver) }
+
+    nonisolated static func text(remaining: TimeInterval, overtime: TimeInterval, isOver: Bool) -> String {
+        if isOver {
+            let seconds = max(0, Int(overtime.rounded(.down)))
+            return String(format: "+%d:%02d", seconds / 60, seconds % 60)
+        }
         let seconds = Int(remaining.rounded(.up))
         return String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
@@ -132,7 +152,9 @@ final class RestTimer: ObservableObject {
         exerciseIDs = exercises
         total = TimeInterval(seconds)
         remaining = total
+        overtime = 0
         endDate = Date().addingTimeInterval(total)
+        startCount += 1
         self.title = title
         self.next = next
         startTicking()
@@ -141,10 +163,17 @@ final class RestTimer: ObservableObject {
         changed()
     }
 
+    /// +15 s. Once rest is over it starts a fresh 15 s countdown from now.
     func add(seconds: Int) {
         guard let endDate else { return }
-        self.endDate = endDate.addingTimeInterval(TimeInterval(seconds))
-        total += TimeInterval(seconds)
+        if endDate <= Date() {
+            self.endDate = Date().addingTimeInterval(TimeInterval(seconds))
+            total = TimeInterval(seconds)
+            overtime = 0
+        } else {
+            self.endDate = endDate.addingTimeInterval(TimeInterval(seconds))
+            total += TimeInterval(seconds)
+        }
         tick()
         scheduleNotification()
         showLiveActivity()
@@ -156,11 +185,12 @@ final class RestTimer: ObservableObject {
         guard let endDate, seconds > 0 else { return }
         let began = endDate.addingTimeInterval(-total)
         let newEnd = began.addingTimeInterval(TimeInterval(seconds))
-        guard newEnd > Date() else {
-            // Already rested that long.
+        guard newEnd > Date().addingTimeInterval(-Self.overtimeLimit) else {
+            // Already rested that long, and then some.
             stop()
             return
         }
+        // Already rested that long: the bar counts up from when the new length ran out.
         self.endDate = newEnd
         total = TimeInterval(seconds)
         tick()
@@ -179,7 +209,7 @@ final class RestTimer: ObservableObject {
     func follow(_ rest: WatchRest, title: String, next: String = "") {
         if let changedAt, rest.changedAt <= changedAt { return }
         changedAt = rest.changedAt
-        guard let end = rest.endsAt, end > Date() else {
+        guard let end = rest.endsAt, end > Date().addingTimeInterval(-Self.overtimeLimit) else {
             clear()
             return
         }
@@ -190,7 +220,8 @@ final class RestTimer: ObservableObject {
         if !sameRest { exerciseIDs = [] }
         endDate = end
         total = max(rest.total, end.timeIntervalSinceNow)
-        remaining = end.timeIntervalSinceNow
+        remaining = max(0, end.timeIntervalSinceNow)
+        overtime = max(0, -end.timeIntervalSinceNow)
         if !title.isEmpty { self.title = title }
         if !next.isEmpty { self.next = next }
         startTicking()
@@ -208,6 +239,7 @@ final class RestTimer: ObservableObject {
         timer = nil
         endDate = nil
         remaining = 0
+        overtime = 0
         if inWorkout { showBetweenSets() } else if liveActivityEnabled { RestLiveActivity.end() }
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [notificationID])
     }
@@ -221,11 +253,13 @@ final class RestTimer: ObservableObject {
 
     private func tick() {
         guard let endDate else { return }
+        let wasOver = remaining <= 0
         remaining = max(0, endDate.timeIntervalSinceNow)
-        if remaining <= 0 {
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
-            clear()
-        }
+        overtime = max(0, -endDate.timeIntervalSinceNow)
+        guard remaining <= 0 else { return }
+        // Rest is over: one buzz, then the bar quietly counts up until the next set (or for 10 minutes).
+        if !wasOver { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+        if overtime >= Self.overtimeLimit { stop() }
     }
 
     private func showBetweenSets() {
@@ -241,8 +275,11 @@ final class RestTimer: ObservableObject {
 
     /// So the phone still buzzes if the app is in the background when rest ends.
     private func scheduleNotification() {
-        guard notificationsEnabled, let endDate else { return }
         let center = UNUserNotificationCenter.current()
+        guard notificationsEnabled, let endDate, endDate > Date() else {
+            center.removePendingNotificationRequests(withIdentifiers: [notificationID])
+            return
+        }
         let id = notificationID
         let delay = max(1, endDate.timeIntervalSinceNow)
         center.requestAuthorization(options: [.alert, .sound]) { granted, _ in

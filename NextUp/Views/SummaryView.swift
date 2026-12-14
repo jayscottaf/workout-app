@@ -11,7 +11,6 @@ struct SummaryView: View {
 
     @Environment(\.modelContext) private var context
     @Query(sort: \Workout.startedAt, order: .reverse) private var workouts: [Workout]
-    @Query private var gyms: [Gym]
     @Query private var exercisePrefs: [ExercisePrefs]
     @AppStorage("weeklyGoal") private var weeklyGoal = 3
     @AppStorage(CardioSetting.key) private var cardioCounts = true
@@ -21,6 +20,17 @@ struct SummaryView: View {
     @State private var editing = false
     /// The muscle row that is open to show its parts.
     @State private var openMuscle: Muscle?
+    @Query(sort: \Gym.createdAt) private var gyms: [Gym]
+    @ObservedObject private var routine = RoutineStore.shared
+    /// The on-device coach's verdict, on phones with Apple Intelligence.
+    @AppStorage(AICoach.settingKey) private var coachOn = true
+    @AppStorage(CoachGapSnooze.key) private var gapSnoozed = ""
+    @State private var brief: CoachBrief.Brief?
+    @State private var thinking = false
+    /// The balance gap, worked out once when the screen opens so it doesn't change under your thumb.
+    @State private var gap: CoachBrief.Gap?
+    /// The gap you just added to your routine, for Undo.
+    @State private var added: CoachBrief.Gap?
 
     var body: some View {
         let records = workout.prSets
@@ -56,15 +66,19 @@ struct SummaryView: View {
                     stat(Int(Units.shown(workout.totalVolume)).formatted(), "\(Units.symbol) moved")
                 }
 
-                VStack(alignment: .leading, spacing: 10) {
-                    CapsLabel("What it means")
-                    Text(Store.summaryText(workout, workouts: workouts, gym: gym?.info,
-                                           rangeOverrides: Store.rangeOverrides(exercisePrefs)))
-                        .scaledFont(15)
-                        .lineSpacing(3)
-                        .fixedSize(horizontal: false, vertical: true)
+                if showsCoach {
+                    coachCard
+                } else {
+                    VStack(alignment: .leading, spacing: 10) {
+                        CapsLabel("What it means")
+                        Text(Store.summaryText(workout, workouts: workouts, gym: gym?.info,
+                                               rangeOverrides: Store.rangeOverrides(exercisePrefs)))
+                            .scaledFont(15)
+                            .lineSpacing(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .card()
                 }
-                .card()
 
                 musclesCard
 
@@ -94,6 +108,8 @@ struct SummaryView: View {
                     }
                 }
                 .card()
+
+                shareButton
 
                 if Store.canReopen(workout) {
                     Button {
@@ -134,6 +150,7 @@ struct SummaryView: View {
             .padding(.vertical, 10)
             .background(Theme.bg)
         }
+        .task(id: workout.id) { await loadCoach() }
         .onAppear {
             guard isFresh else { return }
             withAnimation(.spring(duration: 0.6, bounce: 0.4).delay(0.15)) { appeared = true }
@@ -220,6 +237,159 @@ struct SummaryView: View {
             .card()
             .accessibilityIdentifier("musclesWorked")
         }
+    }
+
+    // MARK: coach
+
+    /// The coach card shows only where the on-device AI can run, when it is switched on, and when it has something to say.
+    private var showsCoach: Bool {
+        AICoach.isAvailable && coachOn && (brief != nil || thinking)
+    }
+
+    private var coachCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles")
+                    .scaledFont(12, weight: .bold)
+                    .foregroundStyle(Theme.volt)
+                    .accessibilityHidden(true)
+                CapsLabel("Coach")
+            }
+            if let brief {
+                Text(brief.verdict)
+                    .scaledFont(16, weight: .semibold)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("coachVerdict")
+                if !brief.tip.isEmpty {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Next time")
+                            .scaledFont(13, weight: .bold)
+                            .foregroundStyle(Theme.muted)
+                        Text(brief.tip)
+                            .scaledFont(15)
+                            .lineSpacing(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("coachTip")
+                }
+            } else {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("Looking over your workout…")
+                        .scaledFont(15)
+                        .foregroundStyle(Theme.muted)
+                }
+                .frame(minHeight: 44)
+            }
+            if isFresh, let gap = added ?? gap {
+                Divider().overlay(Theme.line)
+                gapRow(gap)
+            }
+        }
+        .card()
+        .accessibilityIdentifier("coachCard")
+    }
+
+    @ViewBuilder
+    private func gapRow(_ gap: CoachBrief.Gap) -> some View {
+        if added != nil {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Added \(gap.exercise.name) to \(gap.dayTitle).")
+                    .scaledFont(15)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Button("Undo") { undoGap(gap) }
+                    .scaledFont(15, weight: .semibold)
+                    .foregroundStyle(Theme.volt)
+                    .frame(minWidth: 44, minHeight: 36)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("coachGapUndo")
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(gap.text)
+                    .scaledFont(15, weight: .semibold)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    Button {
+                        addGap(gap)
+                    } label: {
+                        Label(gap.addText, systemImage: "plus")
+                            .scaledFont(14, weight: .semibold)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 40)
+                            .background(Theme.volt.opacity(0.15), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("coachGapAdd")
+                    Button("Not now") {
+                        gapSnoozed = CoachGapSnooze.adding(gap.muscle, to: gapSnoozed)
+                        withAnimation(.easeInOut(duration: 0.2)) { self.gap = nil }
+                    }
+                    .scaledFont(14, weight: .semibold)
+                    .foregroundStyle(Theme.muted)
+                    .frame(minHeight: 40)
+                    .buttonStyle(.plain)
+                }
+            }
+            .accessibilityIdentifier("coachGap")
+        }
+    }
+
+    private func addGap(_ gap: CoachBrief.Gap) {
+        guard routine.days.indices.contains(gap.dayIndex) else { return }
+        routine.days[gap.dayIndex].add(gap.exercise.id)
+        Haptics.tap()
+        withAnimation(.easeInOut(duration: 0.2)) { added = gap }
+    }
+
+    private func undoGap(_ gap: CoachBrief.Gap) {
+        if routine.days.indices.contains(gap.dayIndex),
+           let index = routine.days[gap.dayIndex].slots.lastIndex(of: gap.exercise.id) {
+            routine.days[gap.dayIndex].remove(at: index)
+        }
+        withAnimation(.easeInOut(duration: 0.2)) { added = nil }
+    }
+
+    private func loadCoach() async {
+        guard AICoach.isAvailable, coachOn else { return }
+        if let saved = CoachBriefCache.get(workout.id) {
+            brief = saved
+        } else if isFresh {
+            thinking = true
+            let input = CoachBrief.input(for: workout, workouts: workouts, gyms: gyms)
+            let made = await AICoach.brief(for: input)
+            if let made { CoachBriefCache.set(made, for: workout.id) }
+            withAnimation(.easeInOut(duration: 0.25)) {
+                brief = made
+                thinking = false
+            }
+        }
+        if isFresh, gap == nil, added == nil {
+            let gym = gyms.first { $0.id == workout.gymID }?.info
+            gap = CoachBrief.gap(history: Store.history(workouts), days: routine.days, gym: gym,
+                                 dismissed: CoachGapSnooze.snoozed(gapSnoozed))
+        }
+    }
+
+    // MARK: send to ChatGPT
+
+    private var shareButton: some View {
+        let text = WorkoutShareText.make(workout, input: CoachBrief.input(for: workout, workouts: workouts, gyms: gyms))
+        return ShareLink(item: text, subject: Text(workout.title),
+                         preview: SharePreview("\(workout.title) workout")) {
+            Label("Send to ChatGPT", systemImage: "bubble.left.and.text.bubble.right")
+                .scaledFont(15, weight: .semibold)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Shares a summary of this workout to ChatGPT, Claude or any app, to ask about it")
+        .accessibilityIdentifier("sendToChatGPT")
     }
 
     private static func setsText(_ count: Int) -> String { count == 1 ? "1 set" : "\(count) sets" }

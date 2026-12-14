@@ -111,6 +111,11 @@ enum MuscleMap {
         return result
     }
 
+    /// An exercise this gym can do, preferring one you have done before (the coach's balance check uses it too).
+    static func suggestion(gym: GymInfo?, history: History, where matches: (ExerciseDef) -> Bool) -> ExerciseDef? {
+        pick(gym: gym, history: history, where: matches)
+    }
+
     /// An exercise this gym can do, preferring one you have done before.
     private static func pick(gym: GymInfo?, history: History, where matches: (ExerciseDef) -> Bool) -> ExerciseDef? {
         let candidates = ExerciseCatalog.all.filter { matches($0) && Planner.isAvailable($0, gym: gym) }

@@ -102,7 +102,7 @@ enum Store {
     static func swap(_ entry: ExerciseEntry, to exercise: ExerciseDef, in workout: Workout, gym: Gym?, history: History,
                      overrides: [String: ClosedRange<Int>], context: ModelContext,
                      remember: Bool = false, station: EquipmentInfo? = nil) {
-        let slot = remember ? entry.slotID : nil
+        let slot = remember && !entry.isExtra ? entry.slotID : nil
         var planned = Planner.planExercise(exercise, slotID: slot, gym: gym?.info, history: history,
                                            rangeOverrides: overrides, quick: workout.isQuick, station: station)
         let count = entry.allSets.count
@@ -111,8 +111,14 @@ enum Store {
             context.delete(set)
         }
         if entry.completedSets.isEmpty {
-            // A swapped extra is still an extra.
             planned.isExtra = remember && entry.isExtra
+            if !remember, entry.isExtra, let day = workout.dayRaw {
+                let original = ExtraSlot.original(entry.slotID) ?? entry.exerciseID
+                if history.lastExtras(dayID: day, gymID: workout.gymID).contains(original) {
+                    planned.slotID = ExtraSlot.id(for: original)
+                    planned.isExtra = true
+                }
+            }
             configure(entry, with: planned, context: context)
         } else {
             // Keep what was logged on the old exercise, and continue on the new one right after it.

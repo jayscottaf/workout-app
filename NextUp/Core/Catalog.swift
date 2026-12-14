@@ -121,6 +121,8 @@ enum EquipmentCatalog {
         EquipmentType(id: "dipStation", name: "Dip station", category: .bodyweight, defaultIncrement: 5, loading: "Body weight"),
         EquipmentType(id: "backExtension", name: "Back extension bench", category: .bodyweight, defaultIncrement: 5,
                       loading: "Body weight · hold a plate for more"),
+        EquipmentType(id: "backExtensionMachine", name: "Back extension machine", category: .machine, defaultIncrement: 10,
+                      loading: "Seated · weight stack"),
         EquipmentType(id: "cable", name: "Cable station", category: .machine, defaultIncrement: 5, loading: "Weight stack"),
         EquipmentType(id: "latPulldown", name: "Lat pulldown", category: .machine, defaultIncrement: 5, loading: "Weight stack"),
         EquipmentType(id: "seatedRow", name: "Seated cable row", category: .machine, defaultIncrement: 5, loading: "Weight stack"),
@@ -174,6 +176,16 @@ struct ExerciseDef: Identifiable, Hashable {
 
     var range: ClosedRange<Int> { repLow...repHigh }
     var equipmentType: EquipmentType { EquipmentCatalog.type(equipment) ?? EquipmentCatalog.bodyweight }
+    // Only direct equipment alternatives qualify for a one-tap switch. A shared muscle
+    // or pattern by itself is too broad (e.g. bird dogs and reverse hypers).
+    var equipmentAlternative: ExerciseDef? {
+        switch id {
+        case "back_ext", "back_ext_weighted", "ghd_back_ext": return ExerciseCatalog.exercise("machine_back_ext")
+        case "machine_back_ext": return ExerciseCatalog.exercise("back_ext")
+        default: return nil
+        }
+    }
+
     var isBodyweight: Bool { equipmentType.category == .bodyweight }
     var restSeconds: Int { compound ? 120 : 75 }
     /// Holds like the plank are logged in seconds: repLow...repHigh is a time, and "reps" on a set means seconds.

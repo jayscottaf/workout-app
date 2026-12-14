@@ -24,6 +24,17 @@ enum Effort: String, CaseIterable, Codable {
     }
 }
 
+/// Returning extras have no numbered routine slot. A temporary replacement can
+/// carry the original exercise in its own slot without borrowing its history key.
+enum ExtraSlot {
+    private static let prefix = "extra:"
+    static func id(for exerciseID: String) -> String { prefix + exerciseID }
+    static func original(_ slot: String?) -> String? {
+        guard let slot, slot.hasPrefix(prefix) else { return nil }
+        return String(slot.dropFirst(prefix.count))
+    }
+}
+
 struct EntryRecord {
     var exerciseID: String
     /// Which pile of history this belongs to. See `HistoryKey`.
@@ -162,7 +173,9 @@ struct History {
     /// Not doing one (or removing it) that time means it stops coming back.
     func lastExtras(dayID: String, gymID: UUID?) -> [String] {
         guard let last = workouts.first(where: { !$0.isQuick && $0.day?.id == dayID && $0.gymID == gymID && $0.totalSets > 0 }) else { return [] }
-        return last.entries.filter { $0.isExtra && !$0.sets.isEmpty }.map(\.exerciseID)
+        return last.entries.filter { $0.isExtra && !$0.sets.isEmpty }.map {
+            ExtraSlot.original($0.slotID) ?? $0.exerciseID
+        }
     }
 
     /// What was done most recently for a routine slot at a given gym (so a swap sticks per gym).

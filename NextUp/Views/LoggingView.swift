@@ -151,23 +151,30 @@ struct LoggingView: View {
         .animation(.easeOut(duration: 0.2), value: rest.isRunning)
         .sheet(item: $swapping) { entry in
             SwapSheet(entry: entry, gym: gym, history: history) { exercise, remember in
-                // If sets were already logged, the new exercise is added right after: move on to it.
-                if !entry.completedSets.isEmpty { index = position + 1 }
-                Store.swap(entry, to: exercise, in: workout, gym: gym, history: history,
-                           overrides: Store.rangeOverrides(prefs), context: context, remember: remember)
+                switchExercise(entry, to: exercise, remember: remember, history: history)
                 swapping = nil
             }
         }
         .sheet(isPresented: $showAdd) {
             AddExerciseSheet(gym: gym, excluded: Set(entries.map(\.exerciseID)), current: entries.map(\.exerciseID)) { exercise in
-                Store.add(exercise, to: workout, gym: gym, history: history,
-                          overrides: Store.rangeOverrides(prefs), context: context)
-                index = workout.allEntries.count - 1
+                addExercise(exercise, history: history)
                 showAdd = false
             }
         }
         .sheet(isPresented: $showEquipment) {
-            if let gym { GymEquipmentSheet(gym: gym) }
+            if let gym {
+                GymEquipmentSheet(gym: gym) { exercise in
+                    if let existing = entries.firstIndex(where: { $0.exerciseID == exercise.id }) {
+                        index = existing
+                    } else if entries.indices.contains(position),
+                              entries[position].exercise?.equipmentAlternative?.id == exercise.id {
+                        switchExercise(entries[position], to: exercise, remember: false, history: history)
+                    } else {
+                        addExercise(exercise, history: history)
+                    }
+                    showEquipment = false
+                }
+            }
         }
         .confirmationDialog(removing.map { "Remove \($0.name)?" } ?? "",
                             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
@@ -189,6 +196,19 @@ struct LoggingView: View {
     }
 
     // MARK: top bar
+
+    private func addExercise(_ exercise: ExerciseDef, history: History) {
+        Store.add(exercise, to: workout, gym: gym, history: history,
+                  overrides: Store.rangeOverrides(prefs), context: context)
+        index = workout.allEntries.count - 1
+    }
+
+    private func switchExercise(_ entry: ExerciseEntry, to exercise: ExerciseDef, remember: Bool, history: History) {
+        let target = entry.order + (entry.completedSets.isEmpty ? 0 : 1)
+        Store.swap(entry, to: exercise, in: workout, gym: gym, history: history,
+                   overrides: Store.rangeOverrides(prefs), context: context, remember: remember)
+        index = workout.sortedEntries.firstIndex(where: { $0.order == target }) ?? index
+    }
 
     private func topBar(entries: [ExerciseEntry], position: Int) -> some View {
         VStack(spacing: 12) {

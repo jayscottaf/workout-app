@@ -145,6 +145,13 @@ enum Import {
         let mine = words(base)
         let hinted = equipment(for: hint, base: base)
         let named = rawWords(name)
+        // The bench and seated machine otherwise tie once "seated" and "machine" are stripped.
+        let movement = mine.subtracting(["selectorized", "weight", "stack"])
+        if (movement == ["back", "extension"] || movement == ["lumbar", "extension"]),
+           hinted?.contains("backExtensionMachine") != false,
+           !named.isDisjoint(with: ["machine", "seated", "selectorized", "stack"]) {
+            return .builtIn("machine_back_ext")
+        }
         var best: (score: Double, id: String)?
         for candidate in ExerciseCatalog.builtIn {
             if let hinted, !hinted.contains(candidate.equipment) { continue }
@@ -223,7 +230,7 @@ enum Import {
             ("arnold", .delts), ("shrug", .upperBack), ("upright row", .delts),
             ("tricep", .triceps), ("skull", .triceps), ("pushdown", .triceps), ("dip", .triceps), ("kickback", .triceps),
             ("curl", .biceps), ("pulldown", .lats), ("pull up", .lats), ("pull-up", .lats), ("chin", .lats), ("pullover", .lats),
-            ("row", .upperBack), ("back extension", .lowerBack), ("hyperextension", .lowerBack), ("good morning", .lowerBack),
+            ("row", .upperBack), ("back extension", .lowerBack), ("lumbar extension", .lowerBack), ("hyperextension", .lowerBack), ("good morning", .lowerBack),
             ("bench", .chest), ("chest", .chest), ("fly", .chest), ("push up", .chest), ("push-up", .chest), ("press", .chest),
         ]
         return rules.first { text.contains($0.0) }?.1 ?? .chest

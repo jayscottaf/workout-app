@@ -66,6 +66,8 @@ enum ExerciseSearch {
 
     /// Other names people use for an exercise, searched like its muscle and equipment.
     static let aliases: [String: String] = [
+        "back_ext": "body weight bodyweight hyperextension",
+        "machine_back_ext": "seated lumbar extension selectorized weight stack pin",
         "plank": "front forearm elbow core hold",
         "rkc_plank": "hardstyle squeeze tension core hold",
     ]

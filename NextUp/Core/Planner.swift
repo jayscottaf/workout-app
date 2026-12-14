@@ -182,6 +182,7 @@ enum Planner {
             let key = HistoryKey.make(exerciseID: candidate.id, equipment: equipment)
             let lastSet = history.sessions(for: key).first?.sets.first
             var score = (samePattern ? 4 : 0) + (sameMuscle ? 2 : 0)
+            if candidate.id == exercise.equipmentAlternative?.id { score += 4 }
             if lastSet != nil { score += 1 }
             if equipment?.confirmed == false { score -= 2 }
             if candidate.compound == exercise.compound { score += 1 }

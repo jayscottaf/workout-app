@@ -96,6 +96,55 @@ struct RecoveryChecks: View {
         let input = CoachBrief.input(for: workout, workouts: [workout], gyms: [gym], rangeOverrides: [:])
         let share = WorkoutShareText.make(workout, input: input)
         try check(!share.contains(station.notes) && !share.contains(gym.name) && !share.contains("Last time"))
+
+        // Add an unticked stack mid-workout. The first set must stay with the bench,
+        // and a one-day swap must leave the routine slot on the original movement.
+        guard let bench = ExerciseCatalog.exercise("back_ext"), let machine = bench.equipmentAlternative else {
+            throw Failure.check(#line)
+        }
+        Store.setHas(bench.equipmentType, true, gym: gym, context: context)
+        let back = DayType(title: "Back", exercises: [bench.id])
+        let original = Planner.planExercise(bench, slotID: back.slotID(0), gym: gym.info, history: History([]))
+        let active = Store.start(plan: [original], day: back, quick: false, gym: gym, context: context)
+        guard let old = active.sortedEntries.first, let logged = old.nextSet else { throw Failure.check(#line) }
+        let total = old.allSets.count
+        logged.weight = 0
+        logged.reps = 12
+        Store.complete(logged, in: old, history: History([]), context: context)
+        Store.setHas(machine.equipmentType, true, gym: gym, context: context)
+        Store.swap(old, to: machine, in: active, gym: gym, history: History([]), overrides: [:], context: context)
+        try check(active.sortedEntries.count == 2 && old.completedSets.map(\.id) == [logged.id])
+        try check(old.slotID == back.slotID(0) && old.historyKey == bench.id && old.nextSet == nil)
+        guard let stack = active.sortedEntries.last, let next = stack.nextSet,
+              let added = gym.items.first(where: { $0.typeID == machine.equipment }) else { throw Failure.check(#line) }
+        try check(stack.equipmentID == added.id && stack.slotID == nil && stack.allSets.count == total - 1)
+        try check(stack.historyKey == HistoryKey.make(exerciseID: machine.id, equipment: added.info))
+        next.weight = 40
+        next.reps = 10
+        Store.complete(next, in: stack, history: History([]), context: context)
+        try check(Store.finish(active, context: context))
+        try check(active.completedSets.count == 2 && logged.weight == 0 && logged.reps == 12 && next.weight == 40)
+
+        // A recurring extra also needs to come back after a temporary switch made before set one.
+        var prior = old.record
+        prior.slotID = nil
+        prior.isExtra = true
+        let history = History([WorkoutRecord(date: Date(), day: day, gymID: gym.id, entries: [prior])])
+        for remember in [false, true] {
+            let plan = Planner.plan(day: day, includeAbs: false, quick: false, gym: gym.info, history: history)
+            let visit = Store.start(plan: plan, day: day, quick: false, gym: gym, context: context)
+            guard let extra = visit.sortedEntries.first(where: { $0.exerciseID == bench.id && $0.isExtra }) else {
+                throw Failure.check(#line)
+            }
+            Store.swap(extra, to: machine, in: visit, gym: gym, history: history, overrides: [:],
+                       context: context, remember: remember)
+            guard let attempt = extra.nextSet else { throw Failure.check(#line) }
+            Store.complete(attempt, in: extra, history: history, context: context)
+            try check(Store.finish(visit, context: context))
+            let followUp = History([visit.record] + history.workouts)
+            try check(followUp.lastExtras(dayID: day.id, gymID: gym.id) == [remember ? machine.id : bench.id])
+            try check(extra.exerciseID == machine.id && extra.historyKey == stack.historyKey)
+        }
     }
 }
 #endif

@@ -440,37 +440,100 @@ struct EquipmentEditSheet: View {
 /// Tick what this gym has, from inside a workout. Swap and Add use the new list right away.
 struct GymEquipmentSheet: View {
     let gym: Gym
+    var onUse: ((ExerciseDef) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     @State private var newMachine = false
+    @State private var created: EquipmentType?
+    @State private var picking: EquipmentType?
+    @State private var query = ""
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    ForEach(EquipmentCatalog.all) { type in
-                        Toggle(isOn: Binding(
-                            get: { gym.items.contains { $0.typeID == type.id } },
-                            set: { Store.setHas(type, $0, gym: gym, context: context) })) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(type.name)
-                                Text(type.loading).font(.footnote).foregroundStyle(.secondary)
-                            }
-                        }
-                        .tint(Theme.volt)
+                    ForEach(EquipmentCatalog.all.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }) { type in
+                        equipmentRow(type)
                     }
                     Button("Add a machine that is not listed") { newMachine = true }
                         .accessibilityIdentifier("newMachine")
+                } header: {
+                    if onUse != nil { Text("Tap a name to use it now. Switches update your gym.") }
                 } footer: {
-                    Text("Swap and Add an exercise only offer what is ticked. Turning equipment off keeps its settings and history.")
+                    Text("Turning equipment off keeps its settings and history.")
                 }
             }
+            .searchable(text: $query, prompt: "Find equipment")
             .navigationTitle("\(gym.name) equipment")
             .navigationBarTitleDisplayMode(.inline)
-            .sheet(isPresented: $newMachine) { NewMachineSheet(gym: gym) }
+            .sheet(isPresented: $newMachine, onDismiss: {
+                picking = created
+                created = nil
+            }) {
+                NewMachineSheet(gym: gym) { if onUse != nil { created = $0 } }
+            }
+            .sheet(item: $picking) { type in
+                let choices = ExerciseCatalog.all.filter { $0.equipment == type.id }
+                if choices.isEmpty {
+                    CreateExerciseSheet(gym: gym, machine: type, onCreate: use)
+                } else {
+                    NavigationStack {
+                        List(choices) { exercise in
+                            Button(exercise.name) { use(exercise) }
+                                .accessibilityIdentifier("use-\(exercise.id)")
+                        }
+                        .navigationTitle(type.name)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { picking = nil } }
+                        }
+                    }
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
+    }
+
+    @ViewBuilder
+    private func equipmentRow(_ type: EquipmentType) -> some View {
+        let enabled = Binding(get: { gym.items.contains { $0.typeID == type.id } },
+                              set: { Store.setHas(type, $0, gym: gym, context: context) })
+        let label = VStack(alignment: .leading, spacing: 2) {
+            Text(type.name)
+            Text(type.loading).font(.footnote).foregroundStyle(.secondary)
+        }
+        if onUse != nil {
+            HStack(spacing: 12) {
+                Button {
+                    let choices = ExerciseCatalog.all.filter { $0.equipment == type.id }
+                    if choices.count == 1, let exercise = choices.first { use(exercise) }
+                    else { picking = type }
+                } label: {
+                    HStack {
+                        label.multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Theme.volt)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Use \(type.name) in this workout")
+                .accessibilityIdentifier("useEquipment-\(type.id)")
+                Toggle("Available at \(gym.name): \(type.name)", isOn: enabled).labelsHidden().tint(Theme.volt)
+            }
+        } else {
+            Toggle(isOn: enabled) { label }.tint(Theme.volt)
+        }
+    }
+
+    private func use(_ exercise: ExerciseDef) {
+        if !Planner.isAvailable(exercise, gym: gym.info) {
+            Store.setHas(exercise.equipmentType, true, gym: gym, context: context)
+        }
+        picking = nil
+        onUse?(exercise)
     }
 }

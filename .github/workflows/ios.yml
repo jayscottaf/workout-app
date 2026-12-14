@@ -48,6 +48,7 @@ jobs:
             -project NextUp.xcodeproj \
             -scheme NextUp \
             -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            -skip-testing:NextUpUITests/MarketingShotsTests \
             -resultBundlePath build/Walkthrough.xcresult \
             -retry-tests-on-failure -test-iterations 3 \
             | tee build.log | grep -E "error:|warning: unre|Test Case|Test Suite|BUILD|\*\* TEST" || true

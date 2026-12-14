@@ -34,19 +34,19 @@ final class CoachBriefTests: XCTestCase {
         let press = exercise("Chest press", today: [(67.5, 12), (67.5, 12)], last: [(67.5, 11), (67.5, 10)],
                              start: 2.5, machine: "Chest press machine", settings: "Seat 4")
         let tip = CoachBrief.tip([press], date: now)
-        XCTAssertEqual(tip, "Next time, Chest press moves up to 72.5 lb on the stack, seat 4. Aim for 8 or more.")
+        XCTAssertEqual(tip, "Chest press moves up to 72.5 lb on the stack, seat 4. Aim for 8 or more.")
     }
 
     func testTipGivesSmithPlatesOnThatGymsBar() {
         let smith = exercise("Smith squat", today: [(130, 12), (130, 12)], range: 8...12, increment: 10, smithBar: 25)
         XCTAssertEqual(CoachBrief.tip([smith], date: now),
-                       "Next time, Smith squat moves up to 140 lb (each side: 45 + 10 + 2.5 on the 25 lb bar). Aim for 8 or more.")
+                       "Smith squat moves up to 140 lb (each side: 45 + 10 + 2.5 on the 25 lb bar). Aim for 8 or more.")
     }
 
     func testTipStaysPutInsideTheRange() {
         let curl = exercise("Curl", today: [(25, 10), (25, 9)], last: [(25, 9), (25, 9)], range: 8...12)
         XCTAssertEqual(CoachBrief.tip([curl], date: now),
-                       "Next time, stay at 25 lb on Curl and add a rep where you can: 12 on every set earns the next step.")
+                       "Stay at 25 lb on Curl and add a rep where you can: 12 on every set earns the next step.")
     }
 
     func testVerdictCountsWinsAndNamesTheStandout() {
@@ -58,6 +58,19 @@ final class CoachBriefTests: XCTestCase {
         let brief = CoachBrief.brief(input)!
         XCTAssertTrue(brief.verdict.hasPrefix("Strong session: you beat last time on 2 of 3 exercises."), brief.verdict)
         XCTAssertTrue(brief.verdict.contains("Bench led the way: 60 × 10, up from 55 × 10."), brief.verdict)
+    }
+
+    func testTipUsesTheTopWorkingWeight() {
+        // A pyramid inside the range stays at the heaviest weight, not the first set's.
+        let press = exercise("Bench", today: [(35, 12), (40, 12), (45, 11)], last: [(35, 12), (40, 11), (45, 10)])
+        XCTAssertTrue(CoachBrief.tip([press], date: now).hasPrefix("Stay at 45 lb on Bench"))
+    }
+
+    func testOneExerciseIsNamed() {
+        let input = CoachBrief.Input(title: "Chest", gymName: "", date: now, minutes: 20, exercises: [
+            exercise("Bench", today: [(60, 10)], last: [(55, 10)]),
+        ])
+        XCTAssertTrue(CoachBrief.brief(input)!.verdict.hasPrefix("Strong session: you beat last time on Bench."))
     }
 
     func testNothingLoggedMeansNoBrief() {
@@ -73,7 +86,7 @@ final class CoachBriefTests: XCTestCase {
 
     func testAIWordsAreKeptOnlyWhenTheNumbersMatch() {
         let rules = CoachBrief.Brief(verdict: "Strong session: you beat last time on 2 of 3 exercises.",
-                                     tip: "Next time, Chest press moves up to 72.5 lb on the stack, seat 4. Aim for 8 or more.")
+                                     tip: "Chest press moves up to 72.5 lb on the stack, seat 4. Aim for 8 or more.")
         let facts = "- Chest press: 67.5 × 12, 67.5 × 12\n" + rules.verdict + "\n" + rules.tip
         let good = CoachBrief.Brief(verdict: "Nice work: 2 of 3 lifts went up.",
                                     tip: "Chest press earned 72.5 lb next time (seat 4); aim for 8 or more.")

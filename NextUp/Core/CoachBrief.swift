@@ -111,7 +111,14 @@ enum CoachBrief {
 
         // Line 1: the overall call.
         var first: String
-        if compared.isEmpty {
+        if compared.count == 1, let only = compared.first {
+            switch only.1 {
+            case .better: first = "Strong session: you beat last time on \(only.0.name)"
+            case .worse: first = "A tougher session today: \(only.0.name) came in under last time. Every lifter has these days"
+            default: first = "Steady session: you matched last time on \(only.0.name)"
+            }
+            first += only.1 != .worse && records > 0 ? " and set \(records == 1 ? "a record" : "\(records) records")." : "."
+        } else if compared.isEmpty {
             first = "\(input.title) is logged: \(sets) sets, all firsts, so every one is now a number to beat."
         } else if better.count * 2 >= compared.count {
             first = "Strong session: you beat last time on \(better.count) of \(compared.count) exercises"
@@ -145,23 +152,23 @@ enum CoachBrief {
             let weight = (up.exercise.assisted ? weights.min() : weights.max()) ?? 0
             let low = up.exercise.range.lowerBound
             if up.exercise.assisted {
-                return "Next time, \(up.exercise.name) gets less help: \(whereText(up.exercise, weight: weight)). Aim for \(low) or more."
+                return "\(up.exercise.name) gets less help: \(whereText(up.exercise, weight: weight)). Aim for \(low) or more."
             }
-            return "Next time, \(up.exercise.name) moves up to \(whereText(up.exercise, weight: weight)). Aim for \(low) or more."
+            return "\(up.exercise.name) moves up to \(whereText(up.exercise, weight: weight)). Aim for \(low) or more."
         }
         if let down = plans.first(where: { $0.plan.kind == .backOff && !$0.exercise.assisted }) {
             let weight = down.plan.targets.map(\.weight).max() ?? 0
-            return "Next time, \(down.exercise.name) drops to \(whereText(down.exercise, weight: weight)) to rebuild, then climbs again."
+            return "\(down.exercise.name) drops to \(whereText(down.exercise, weight: weight)) to rebuild, then climbs again."
         }
         if let hold = plans.first(where: { $0.plan.kind == .hold }) {
-            return "Next time, hold \(hold.exercise.name) where it is and match today with clean reps before pushing on."
+            return "Hold \(hold.exercise.name) where it is and match today with clean reps before pushing on."
         }
         if let same = plans.first(where: { !$0.exercise.bodyweight && $0.plan.kind == .progress && ($0.plan.targets.first?.weight ?? 0) > 0 }),
-           let weight = same.plan.targets.first?.weight {
-            return "Next time, stay at \(whereText(same.exercise, weight: weight)) on \(same.exercise.name) and add a rep where you can: \(same.exercise.range.upperBound) on every set earns the next step."
+           let weight = same.plan.targets.map(\.weight).max() {
+            return "Stay at \(whereText(same.exercise, weight: weight)) on \(same.exercise.name) and add a rep where you can: \(same.exercise.range.upperBound) on every set earns the next step."
         }
         if let exercise = exercises.first {
-            return exercise.timed ? "Next time, hold each \(exercise.name) 5 seconds longer." : "Next time, aim for one more rep per set on \(exercise.name)."
+            return exercise.timed ? "Hold each \(exercise.name) 5 seconds longer." : "Aim for one more rep per set on \(exercise.name)."
         }
         return ""
     }

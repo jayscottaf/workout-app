@@ -1,31 +1,22 @@
 import Foundation
 import HealthKit
 
-/// A cardio workout read from Apple Health: a run, walk, ride, elliptical, stairs, hike and so on.
-struct CardioItem: Identifiable {
-    let id: UUID
-    let date: Date
-    let kind: CardioKind
-    let minutes: Double
-    let miles: Double?
-
-    var isRun: Bool { kind == .run }
-
-    var title: String {
-        if let miles, miles > 0 { return "\(kind.title) · \(String(format: "%.1f", miles)) mi" }
-        return kind.title
-    }
-
-    var durationText: String {
-        let total = Int(minutes * 60)
-        return String(format: "%d:%02d", total / 60, total % 60)
-    }
-}
-
 /// Apple Health: reads cardio workouts and body weight; writes lifting sessions back.
 @MainActor
 final class HealthService: ObservableObject {
-    @Published var cardio: [CardioItem] = []
+    @Published private(set) var imported: [CardioItem] = []
+    @Published private(set) var journal = CardioJournal()
+    private var file: URL? { demo ? nil : URL.applicationSupportDirectory.appending(path: "cardio.json") }
+    private var loadFailed = false
+    var cardio: [CardioItem] { journal.merged(with: imported) }
+
+    func updateJournal(_ change: (inout CardioJournal) -> Void) throws {
+        guard !loadFailed else { throw CocoaError(.fileReadCorruptFile) }
+        var copy = journal
+        change(&copy)
+        try copy.save(to: file)
+        journal = copy
+    }
     @Published var bodyWeight: Double?
     @Published var bodyWeightDate: Date?
     @Published var connected: Bool
@@ -39,7 +30,7 @@ final class HealthService: ObservableObject {
 
     var access: Access {
         guard connected else { return .notConnected }
-        if !savingAllowed && cardio.isEmpty && bodyWeight == nil { return .nothingOn }
+        if !savingAllowed && imported.isEmpty && bodyWeight == nil { return .nothingOn }
         return .on
     }
 
@@ -54,7 +45,13 @@ final class HealthService: ObservableObject {
 
     init() {
         connected = UserDefaults.standard.bool(forKey: Self.connectedKey)
-        if !demo { checkSaving() }
+        if !demo {
+            checkSaving()
+            if let file {
+                do { journal = try CardioJournal.load(from: file) }
+                catch { loadFailed = true }
+            }
+        }
     }
 
     private func checkSaving() {
@@ -111,7 +108,7 @@ final class HealthService: ObservableObject {
         guard !demo, connected, isAvailable else { return }
         await askForNewTypesIfNeeded()
         checkSaving()
-        if let items = try? await fetchCardio() { cardio = items }
+        if let items = try? await fetchCardio() { imported = items }
         // Reading turned off in Health returns nothing rather than an error, so clear what was shown.
         if let sample = try? await fetchLatestWeight() {
             bodyWeight = sample.quantity.doubleValue(for: .pound())
@@ -174,7 +171,9 @@ final class HealthService: ObservableObject {
             let miles = distances.lazy
                 .compactMap { workout.statistics(for: $0)?.sumQuantity()?.doubleValue(for: .mile()) }
                 .first { $0 > 0 }
-            return CardioItem(id: workout.uuid,
+            let sync = workout.metadata?[HKMetadataKeySyncIdentifier] as? String
+            let localID = sync.flatMap { $0.hasPrefix("NextUp.Cardio.") ? UUID(uuidString: String($0.dropFirst("NextUp.Cardio.".count))) : nil }
+            return CardioItem(id: localID ?? workout.uuid,
                               date: workout.startDate,
                               kind: Self.cardioTypes[workout.workoutActivityType] ?? .other,
                               minutes: workout.duration / 60,
@@ -199,6 +198,62 @@ final class HealthService: ObservableObject {
                 }
             }
             store.execute(query)
+        }
+    }
+}
+
+extension HealthService {
+    /// Explicit opt-in per session. The local record is durable before Health prompts appear.
+    func shareCardio(_ item: CardioItem) async -> Bool {
+        guard !demo, connected, savingAllowed, isAvailable, saving.insert(item.id).inserted else { return false }
+        defer { saving.remove(item.id) }
+        let config = HKWorkoutConfiguration()
+        switch item.kind {
+        case .run: config.activityType = .running
+        case .walk: config.activityType = .walking
+        case .cycle: config.activityType = .cycling
+        case .elliptical: config.activityType = .elliptical
+        case .stairs: config.activityType = .stairClimbing
+        case .hike: config.activityType = .hiking
+        case .row: config.activityType = .rowing
+        case .swim: config.activityType = .swimming
+        case .hiit: config.activityType = .highIntensityIntervalTraining
+        case .other: config.activityType = .mixedCardio
+        }
+        let end = item.date.addingTimeInterval(item.minutes * 60)
+        var samples: [HKQuantitySample] = []
+        func add(_ identifier: HKQuantityTypeIdentifier, _ unit: HKUnit, _ value: Double) {
+            samples.append(HKQuantitySample(type: HKQuantityType(identifier),
+                quantity: HKQuantity(unit: unit, doubleValue: value), start: item.date, end: end))
+        }
+        if let calories = item.calories { add(.activeEnergyBurned, .kilocalorie(), Double(calories)) }
+        if let miles = item.miles {
+            switch item.kind {
+            case .walk, .run, .hike: add(.distanceWalkingRunning, .mile(), miles)
+            case .cycle: add(.distanceCycling, .mile(), miles)
+            case .swim: add(.distanceSwimming, .mile(), miles)
+            default: break
+            }
+        }
+        let builder = HKWorkoutBuilder(healthStore: store, configuration: config, device: .local())
+        do {
+            if !samples.isEmpty {
+                try await store.requestAuthorization(toShare: Set(samples.map { $0.sampleType }), read: [])
+            }
+            guard store.authorizationStatus(for: HKObjectType.workoutType()) == .sharingAuthorized,
+                  let current = try? await fetchCardio(),
+                  !current.contains(where: { $0.matches(item) }) else { return false }
+            try await builder.beginCollection(at: item.date)
+            try await builder.addMetadata([HKMetadataKeySyncIdentifier: "NextUp.Cardio." + item.id.uuidString,
+                                           HKMetadataKeySyncVersion: NSNumber(value: 1),
+                                           HKMetadataKeyWasUserEntered: true])
+            let allowed = samples.filter { store.authorizationStatus(for: $0.sampleType) == .sharingAuthorized }
+            if !allowed.isEmpty { try await builder.addSamples(allowed) }
+            try await builder.endCollection(at: end)
+            return try await builder.finishWorkout() != nil
+        } catch {
+            builder.discardWorkout()
+            return false
         }
     }
 }

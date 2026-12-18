@@ -76,7 +76,7 @@ final class CoachNotifications: NSObject, ObservableObject, UNUserNotificationCe
     }
 
     /// Works out this break's nudges again and replaces the pending ones.
-    /// `workouts` includes one in progress (it counts as training today); `cardioDates` come from Apple Health.
+    /// `workouts` includes one in progress (it counts as training today); `cardioDates` include phone entries and Apple Health workouts.
     func refresh(workouts: [Workout], cardioDates: [Date], now: Date = Date()) {
         generation += 1
         let current = generation

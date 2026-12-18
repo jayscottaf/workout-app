@@ -44,8 +44,8 @@ struct ProgressScreen: View {
 
                 if finished.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Nothing to chart yet").scaledFont(17, weight: .bold)
-                        Text("Finish your first workout and your records, strength trend and calendar will show up here.")
+                        Text("No lifting records yet").scaledFont(17, weight: .bold)
+                        Text("Finish a lifting workout to see your strength trends.")
                             .scaledFont(14)
                             .foregroundStyle(Theme.muted)
                     }
@@ -56,6 +56,7 @@ struct ProgressScreen: View {
                     missedCard(history: history)
                     recordsCard(finished: finished)
                 }
+                if !health.cardio.isEmpty { CardioHistoryButton() }
                 calendarCard(finished: finished)
                 RecapCard(month: month)
                 if let weight = health.bodyWeight {

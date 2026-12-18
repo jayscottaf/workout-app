@@ -137,7 +137,7 @@ struct WeekStatus: Equatable {
 }
 
 enum Streak {
-    /// `cardioDates` are cardio workouts from Apple Health. Each day with cardio counts once,
+    /// `cardioDates` include phone entries and Apple Health workouts. Each day with cardio counts once,
     /// whatever else happened that day, so two walks in a day don't count twice.
     static func status(dates: [Date], cardioDates: [Date] = [], goal: Int, now: Date = Date(),
                        calendar: Calendar = .current) -> WeekStatus {

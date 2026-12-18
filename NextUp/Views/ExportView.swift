@@ -174,7 +174,7 @@ struct ExportSection: View {
         } header: {
             Text("Your data")
         } footer: {
-            Text("CSV lists your logged sets. A backup includes your workouts, gym names, machine notes, custom exercises, routine and training settings. Save it somewhere private. Restore requires a fresh setup. Health samples and access permissions stay separate.\n\nWorkouts and gyms can sync through your private iCloud account when available. A backup is a separate copy you control.")
+            Text("CSV lists your logged sets. A backup includes your workouts, gym names, machine notes, custom exercises, routine and training settings. Save it somewhere private. Restore requires a fresh setup. Phone cardio, Health samples and access permissions are not included.\n\nWorkouts and gyms can sync through your private iCloud account when available. A backup is a separate copy you control.")
         }
         .fileExporter(isPresented: Binding(get: { backup != nil }, set: { if !$0 { backup = nil } }),
                       document: backup, contentType: .json, defaultFilename: "Next Up backup") { result in

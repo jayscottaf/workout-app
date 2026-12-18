@@ -1,7 +1,6 @@
 import Foundation
 
-/// Kinds of cardio read from Apple Health. Recording stays with Apple Fitness and the Watch;
-/// Next Up only shows what was done and, if you like, counts it toward your week.
+/// Activities shared by phone logging and Apple Health.
 enum CardioKind: String, CaseIterable, Codable {
     case run, walk, cycle, elliptical, stairs, hike, row, swim, hiit, other
 
@@ -36,7 +35,7 @@ enum CardioKind: String, CaseIterable, Codable {
     }
 }
 
-/// Whether cardio from Apple Health counts toward the weekly goal and streak. On unless turned off.
+/// Whether cardio counts toward the weekly goal and streak. On unless turned off.
 enum CardioSetting {
     static let key = "cardioCountsTowardGoal"
 }
@@ -46,5 +45,88 @@ enum WeekText {
     static func breakdown(lifts: Int, cardio: Int) -> String {
         let liftText = "\(lifts) lift\(lifts == 1 ? "" : "s")"
         return cardio > 0 ? "\(liftText) + \(cardio) cardio" : liftText
+    }
+}
+
+struct CardioItem: Identifiable, Codable {
+    let id: UUID
+    let date: Date
+    let kind: CardioKind
+    let minutes: Double
+    let miles: Double?
+
+    var calories: Int?
+    var local = false
+    var isRun: Bool { kind == .run }
+
+    var title: String {
+        if let miles, miles > 0 { return "\(kind.title) · \(String(format: "%.1f", miles)) mi" }
+        return kind.title
+    }
+
+    var durationText: String {
+        let total = Int((minutes * 60).rounded())
+        return String(format: "%d:%02d", total / 60, total % 60)
+    }
+}
+
+/// Wall-clock timestamps keep the timer accurate across sleep and process termination.
+struct CardioTimer: Codable {
+    var kind: CardioKind
+    var start: Date
+    var end: Date?
+
+    func seconds(at now: Date) -> Int { max(0, Int((end ?? now).timeIntervalSince(start))) }
+}
+
+struct CardioJournal: Codable {
+    var timer: CardioTimer?
+    var entries: [CardioItem] = []
+
+    static func load(from file: URL) throws -> Self {
+        do { return try JSONDecoder().decode(Self.self, from: Data(contentsOf: file)) }
+        catch CocoaError.fileReadNoSuchFile { return Self() }
+    }
+
+    func save(to file: URL?) throws {
+        guard let file else { return } // Demo data is in memory only.
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        #if os(iOS)
+        try JSONEncoder().encode(self).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        #else
+        try JSONEncoder().encode(self).write(to: file, options: .atomic)
+        #endif
+    }
+
+    func merged(with imported: [CardioItem]) -> [CardioItem] {
+        let ids = Set(entries.map(\.id))
+        let extra = imported.filter { item in
+            !ids.contains(item.id) && !entries.contains { $0.matches(item) }
+        }
+        return (entries + extra).sorted { $0.date > $1.date }
+    }
+}
+
+extension CardioItem {
+    /// Allow for slightly different start/stop taps on a watch or gym console.
+    func matches(_ other: CardioItem) -> Bool {
+        if id == other.id { return true }
+        guard kind == other.kind else { return false }
+        let tolerance = min(120, min(minutes, other.minutes) * 12)
+        return abs(date.timeIntervalSince(other.date)) <= tolerance &&
+            abs(date.addingTimeInterval(minutes * 60).timeIntervalSince(
+                other.date.addingTimeInterval(other.minutes * 60))) <= tolerance
+    }
+
+    static func entry(kind: CardioKind, end: Date, seconds: Int, distance: String,
+                      kilometers: Bool, calories: String) -> CardioItem? {
+        guard seconds > 0, seconds <= 86400 else { return nil }
+        let value = Double(distance.replacingOccurrences(of: ",", with: "."))
+        let energy = Int(calories)
+        guard distance.isEmpty || (value.map { $0 > 0 && $0 <= 10000 } ?? false),
+              calories.isEmpty || (energy.map { (1...100000).contains($0) } ?? false) else { return nil }
+        return CardioItem(id: UUID(), date: end.addingTimeInterval(-Double(seconds)), kind: kind,
+                          minutes: Double(seconds) / 60, miles: value.map { kilometers ? $0 / 1.609344 : $0 },
+                          calories: energy, local: true)
     }
 }

@@ -215,7 +215,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Routine")
                 } footer: {
-                    Text("Days and exercises is where you rename days, add or remove them, change what each one starts with, or switch to a ready-made routine. Your streak counts weeks where you reach the weekly goal, not individual days. With cardio counting, each day with a run, ride or other cardio workout in Apple Health counts as one workout.")
+                    Text("Days and exercises is where you rename days, add or remove them, change what each one starts with, or switch to a ready-made routine. Your streak counts weeks where you reach the weekly goal, not individual days. With cardio counting, each day with cardio logged here or imported from Apple Health counts as one workout.")
                 }
 
                 Section {
@@ -276,7 +276,7 @@ struct SettingsView: View {
                         Label("Connected", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.volt)
                         LabeledContent("Body weight", value: health.bodyWeight.map { Fmt.lb($0) } ?? "None found")
                         LabeledContent("Cardio workouts",
-                                       value: health.cardio.isEmpty ? "None found" : "\(health.cardio.count) found")
+                                       value: health.imported.isEmpty ? "None found" : "\(health.imported.count) found")
                         LabeledContent("Saves your lifting", value: health.savingAllowed ? "On" : "Off")
                         NavigationLink("Change what Next Up can use") {
                             Form { Section { HealthFixSteps() } footer: {
@@ -296,7 +296,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Apple Health")
                 } footer: {
-                    Text("Reads your cardio workouts (runs, walks, rides, elliptical, stairs, hikes and more) and body weight. Saves each lifting session as a strength workout.")
+                    Text("Reads your cardio workouts (runs, walks, rides, elliptical, stairs, hikes and more) and body weight. Saves lifting sessions and any cardio you choose to share.")
                 }
 
                 Section {

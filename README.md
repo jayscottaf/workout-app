@@ -36,7 +36,8 @@ Apple Intelligence can reword the recap. The planner always supplies the next ta
 | Your own exercises and machines | Not on the list? "Create your own" under Add an exercise makes a new exercise (name, muscle, what it uses, rep range), and "Add a machine that is not listed" makes a new machine. Both then work like built-in ones: suggestions, records, swaps, per-gym equipment and the Watch. Manage them in Settings. |
 | 20-minute version | Use a shorter plan with two sets per move. Logged weights still guide the next visit. The full plan keeps its routine set counts and extras. |
 | Progress | Review strength, weekly volume and records. Assisted exercises chart the least help at matching reps. Timed holds track seconds. Neither adds to lifting volume. |
-| Apple Health | Reads cardio workouts (runs, walks, rides, elliptical, stairs, hikes and more) and body weight; cardio can count toward the weekly goal. Saves each lifting session as a strength workout. |
+| Cardio | Today → Log cardio starts a timer or records a completed session with optional distance and active calories. No Watch or Health connection required. History is on Today and Progress. Phone entries stay on this iPhone outside the lifting backup. |
+| Apple Health | Optionally share individual cardio sessions. Reads cardio workouts (runs, walks, rides, elliptical, stairs, hikes and more) and body weight; cardio can count toward the weekly goal. Saves each lifting session as a strength workout. |
 | Streak | Counts weeks where you hit your weekly goal (default 3), not days. |
 | Pounds or kilograms | Settings → Units. Weights are always saved in pounds, so switching never changes your history; what is shown and typed, the plates (20 kg bar, kilogram plates) and the weight steps (5 lb ↔ 2.5 kg) follow the choice, on the phone and the Watch. |
 | Export | Settings → Export workouts (CSV) creates a spreadsheet of logged sets with separate columns for seconds and assistance where needed. |

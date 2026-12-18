@@ -64,6 +64,7 @@ struct TodayView: View {
                 } else {
                     hero(day: day, plan: plan, history: history, gym: gym, overrides: overrides)
                 }
+                CardioActions()
                 weekCard(status)
                 if active == nil {
                     addOns(day: day, plan: plan, history: history, gym: gym)
@@ -635,34 +636,7 @@ struct TodayView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("healthOffCard")
-        } else if health.connected {
-            HStack(spacing: 12) {
-                Image(systemName: health.cardio.first?.kind.symbol ?? "figure.run")
-                    .scaledFont(17, weight: .bold)
-                    .foregroundStyle(Theme.blue)
-                    .frame(width: 40, height: 40)
-                    .background(Theme.blueDim, in: Circle())
-                    .accessibilityHidden(true)
-                if let latest = health.cardio.first {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(latest.title).scaledFont(15, weight: .bold)
-                        Text("\(latest.date.shortDay) · \(latest.durationText) · from Apple Health")
-                            .scaledFont(13)
-                            .foregroundStyle(Theme.muted)
-                    }
-                } else {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("No cardio yet").scaledFont(15, weight: .bold)
-                        Text("Runs, rides and more appear here from Apple Health")
-                            .scaledFont(13)
-                            .foregroundStyle(Theme.muted)
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-            .card(padding: 14)
-            .accessibilityElement(children: .combine)
-        } else if health.isAvailable {
+        } else if !health.connected && health.isAvailable {
             Button {
                 Task { await health.connect() }
             } label: {
@@ -674,7 +648,7 @@ struct TodayView: View {
                         .background(Theme.blueDim, in: Circle())
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Connect Apple Health").scaledFont(15, weight: .bold)
-                        Text("Shows your cardio, saves your lifting")
+                        Text("Import workouts and share cardio")
                             .scaledFont(13)
                             .foregroundStyle(Theme.muted)
                     }

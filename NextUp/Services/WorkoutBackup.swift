@@ -4,7 +4,10 @@ import SwiftData
 /// A portable snapshot of app-owned training data. Never serialize Health samples,
 /// notification permissions, CloudKit identifiers, or the SwiftData store itself.
 struct WorkoutBackup: Codable {
-    var version = 1
+    var version = 2
+    // Absent only in version 1. Never source this from HealthService's merged view.
+    var cardio: [CardioItem]?
+    var cardioCounts: Bool?
     var created = Date()
     var gyms: [Place]
     var workouts: [Training]
@@ -66,6 +69,8 @@ struct WorkoutBackup: Codable {
     init(context: ModelContext) throws {
         guard !context.hasChanges else { throw Problem.unsaved }
         let defaults = UserDefaults.standard
+        cardio = try CardioRecord.entries(in: context)
+        cardioCounts = defaults.object(forKey: CardioSetting.key) as? Bool ?? true
         days = RoutineStore.shared.days
         unit = Units.current
         firstLoad = StartingLoad.current
@@ -129,7 +134,11 @@ struct WorkoutBackup: Codable {
         let stations = gyms.flatMap(\.stations)
         let entries = workouts.flatMap(\.entries)
         let sets = entries.flatMap(\.sets)
-        guard version == 1, date(created), !days.isEmpty, !gyms.isEmpty,
+        let sessions = cardio ?? []
+        guard (version == 1 && cardio == nil && cardioCounts == nil) ||
+              (version == 2 && cardio != nil && cardioCounts != nil),
+              unique(sessions.map(\.id)), sessions.allSatisfy(\.validTrainingEntry),
+              date(created), !days.isEmpty, !gyms.isEmpty,
               (1...7).contains(goal), (0...86_400).contains(rest), (0...365).contains(absDays),
               unique(gyms.map(\.id)), unique(stations.map(\.id)), unique(days.map(\.id)),
               unique(workouts.map(\.id)), unique(entries.map(\.id)), unique(sets.map(\.id)),
@@ -150,6 +159,17 @@ struct WorkoutBackup: Codable {
             guard unique(day.items.map(\.key)), (day.quick ?? []).allSatisfy(day.items.indices.contains)
             else { throw Problem.invalid }
         }
+    }
+
+    @MainActor
+    func restoreCardio(into destination: ModelContext) throws -> Int {
+        try validate()
+        guard !destination.hasChanges else { throw Problem.unsaved }
+        let context = ModelContext(destination.container)
+        context.autosaveEnabled = false
+        let count = try CardioRecord.stage(cardio ?? [], in: context)
+        try context.save()
+        return count
     }
 
     @MainActor
@@ -208,6 +228,7 @@ struct WorkoutBackup: Codable {
                 settings.append((item, s))
             }
         }
+        try CardioRecord.stage(cardio ?? [], in: context)
         for w in workouts { restore(w, context: context) }
         try context.save()
         guard applySettings else { return }
@@ -216,6 +237,7 @@ struct WorkoutBackup: Codable {
             item.confirmed = s.confirmed
             if s.preferred { defaults.set(s.id.uuidString, forKey: item.preferenceKey) }
         }
+        if let cardioCounts { defaults.set(cardioCounts, forKey: CardioSetting.key) }
         defaults.set(currentGym, forKey: "currentGymID")
         defaults.set(goal, forKey: "weeklyGoal")
         defaults.set(rest, forKey: RestSetting.key)

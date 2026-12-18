@@ -36,13 +36,13 @@ Apple Intelligence can reword the recap. The planner always supplies the next ta
 | Your own exercises and machines | Not on the list? "Create your own" under Add an exercise makes a new exercise (name, muscle, what it uses, rep range), and "Add a machine that is not listed" makes a new machine. Both then work like built-in ones: suggestions, records, swaps, per-gym equipment and the Watch. Manage them in Settings. |
 | 20-minute version | Use a shorter plan with two sets per move. Logged weights still guide the next visit. The full plan keeps its routine set counts and extras. |
 | Progress | Review strength, weekly volume and records. Assisted exercises chart the least help at matching reps. Timed holds track seconds. Neither adds to lifting volume. |
-| Cardio | Today → Log cardio starts a timer or records a completed session with optional distance and active calories. No Watch or Health connection required. History is on Today and Progress. Phone entries stay on this iPhone outside the lifting backup. |
+| Cardio | Today → Log cardio starts a timer or records a completed session with optional distance and active calories. No Watch or Health connection required. History is on Today and Progress. Completed Next Up entries use the private workout store and backup. Unfinished timers stay on the original iPhone. |
 | Apple Health | Optionally share individual cardio sessions. Reads cardio workouts (runs, walks, rides, elliptical, stairs, hikes and more) and body weight; cardio can count toward the weekly goal. Saves each lifting session as a strength workout. |
 | Streak | Counts weeks where you hit your weekly goal (default 3), not days. |
 | Pounds or kilograms | Settings → Units. Weights are always saved in pounds, so switching never changes your history; what is shown and typed, the plates (20 kg bar, kilogram plates) and the weight steps (5 lb ↔ 2.5 kg) follow the choice, on the phone and the Watch. |
 | Export | Settings → Export workouts (CSV) creates a spreadsheet of logged sets with separate columns for seconds and assistance where needed. |
 | Import | Review Strong or Hevy CSV files before saving. Check unlabeled units, gym, machine assignments, exercise matches and skipped rows. Workouts within a minute of an existing start are skipped. |
-| Backup | Save a private JSON copy in Settings. Restore on a fresh setup once iCloud has finished syncing. Restoring an existing workout history or custom gym is blocked. |
+| Backup | Save a private JSON copy in Settings. Restore on a fresh setup once iCloud has finished syncing. Full restore protects existing lifting and gym data. Restore missing cardio only merges sessions without changing your setup or writing to Health. |
 | First run | Choose pounds or kilograms and a lighter or standard starting guess. Configure the routine, gym, goal and optional notifications later. |
 | Supersets | In a workout, the top menu → Superset with… pairs two exercises; logging a set jumps to the other one, and rest starts after each round. |
 | Machine settings | Name each station and save its notes, stack start and increment. Choose one before the first set to make it the preferred machine here. The Watch also shows setup notes. |
@@ -149,3 +149,9 @@ available. Signups are stored for later invitations. The site does not send emai
 
 Run `npm --prefix promo run dev` to preview videos in Remotion Studio. Set
 `REMOTION_BROWSER_EXECUTABLE` to a local Chrome executable to override the default browser.
+
+### Cardio upgrades and release checks
+
+The first launch stages completed Build 29 entries from cardio.json, keeps their UUIDs, saves SwiftData and only then removes those entries from the timer file. Version 2 backups include completed Next Up cardio and the weekly goal switch. Version 1 backups remain readable. Apple Health imports are display-only and never enter this record type or export. Matching uses a shared ID or matching activity and similar start and end times, within 20% of the shorter duration capped at two minutes.
+
+Before relying on cross-device sync, confirm the CardioRecord schema in the development CloudKit container, review and deploy the additive schema to production, then test with two iPhones on the same iCloud account. Check a save, a repeat restore, a late Health import, an offline reconnect and a deletion. Confirm no duplicate day credit or monthly distance.

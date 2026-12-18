@@ -15,7 +15,7 @@ struct NextUpApp: App {
         // It is used for screenshots and UI tests and never touches real data.
         let demo = ProcessInfo.processInfo.arguments.contains("-demoData")
         let schema = Schema([Gym.self, Equipment.self, Workout.self, ExerciseEntry.self, SetEntry.self, ExercisePrefs.self,
-                             CustomEquipment.self, CustomExercise.self])
+                             CustomEquipment.self, CustomExercise.self, CardioRecord.self])
         // iCloud sync when the app is signed with its iCloud container (your builds); otherwise on this iPhone only.
         // Same file either way, so turning sync on or off never loses anything.
         let synced = ModelConfiguration(schema: schema, isStoredInMemoryOnly: demo, cloudKitDatabase: demo ? .none : .automatic)
@@ -52,7 +52,7 @@ struct NextUpApp: App {
         _ = RoutineStore.shared
         // Exercises and machines you made yourself join the built-in lists.
         Store.loadCustom(ModelContext(container))
-        let health = HealthService()
+        let health = HealthService(container: container, available: Self.databaseProblem == nil)
         _health = StateObject(wrappedValue: health)
         // Apple Watch: also runs when the Watch wakes the app in the background.
         // Not while on the temporary blank database: the Watch would take it as the truth and drop its workout.
@@ -101,6 +101,7 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var health: HealthService
     @Query(sort: \Workout.startedAt, order: .reverse) private var workouts: [Workout]
+    @Query private var cardioRows: [CardioRecord]
     @State private var session: Workout?
     @State private var didResume = false
     @State private var tab = 0
@@ -151,6 +152,9 @@ struct RootView: View {
         .onChange(of: watchSignature, initial: true) { _, _ in WatchLink.shared.push() }
         // A workout started or finished, or new cardio from Apple Health: work out the coach nudges again.
         .onChange(of: coachSignature) { _, _ in refreshCoach() }
+        .onChange(of: cardioRows.compactMap(\.item), initial: true) { _, rows in
+            health.receiveCardio(rows)
+        }
         .task { await health.refresh() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {

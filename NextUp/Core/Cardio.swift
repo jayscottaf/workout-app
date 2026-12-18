@@ -48,7 +48,7 @@ enum WeekText {
     }
 }
 
-struct CardioItem: Identifiable, Codable {
+struct CardioItem: Identifiable, Codable, Equatable {
     let id: UUID
     let date: Date
     let kind: CardioKind
@@ -71,7 +71,7 @@ struct CardioItem: Identifiable, Codable {
 }
 
 /// Wall-clock timestamps keep the timer accurate across sleep and process termination.
-struct CardioTimer: Codable {
+struct CardioTimer: Codable, Equatable {
     var kind: CardioKind
     var start: Date
     var end: Date?
@@ -99,15 +99,39 @@ struct CardioJournal: Codable {
     }
 
     func merged(with imported: [CardioItem]) -> [CardioItem] {
-        let ids = Set(entries.map(\.id))
-        let extra = imported.filter { item in
-            !ids.contains(item.id) && !entries.contains { $0.matches(item) }
-        }
-        return (entries + extra).sorted { $0.date > $1.date }
+        // Resolve app entries first, even if a Watch started slightly earlier.
+        let owned = CardioItem.distinct(entries)
+        let ids = Set(owned.map(\.id))
+        let extra = CardioItem.distinct(imported.filter { item in
+            !ids.contains(item.id) && !owned.contains { $0.matches(item) }
+        })
+        return (owned + extra).sorted { $0.date > $1.date }
     }
 }
 
 extension CardioItem {
+    var validTrainingEntry: Bool {
+        local && abs(date.timeIntervalSince1970) < 10_000_000_000 &&
+        (1.0 / 60...1440).contains(minutes) &&
+        (miles.map { $0 > 0 && $0 <= 10000 } ?? true) &&
+        (calories.map { (1...100000).contains($0) } ?? true)
+    }
+
+    /// A restore and a later iCloud delivery may describe one session. Pick the
+    /// same representative on each phone, regardless of arrival order.
+    static func distinct(_ rows: [Self]) -> [Self] {
+        var seen = Set<UUID>()
+        var result = [Self]()
+        for row in rows.sorted(by: {
+            $0.date == $1.date ? $0.id.uuidString < $1.id.uuidString : $0.date > $1.date
+        }) {
+            guard seen.insert(row.id).inserted else { continue }
+            let recent = result.reversed().prefix { $0.date.timeIntervalSince(row.date) <= 120 }
+            if !recent.contains(where: { $0.matches(row) }) { result.append(row) }
+        }
+        return result
+    }
+
     /// Allow for slightly different start/stop taps on a watch or gym console.
     func matches(_ other: CardioItem) -> Bool {
         if id == other.id { return true }

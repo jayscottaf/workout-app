@@ -16,7 +16,7 @@ struct RecoveryChecks: View {
 
     private static func container() throws -> ModelContainer {
         let schema = Schema([Gym.self, Equipment.self, Workout.self, ExerciseEntry.self, SetEntry.self,
-                             CustomExercise.self, CustomEquipment.self, ExercisePrefs.self])
+                             CustomExercise.self, CustomEquipment.self, ExercisePrefs.self, CardioRecord.self])
         let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
         return try ModelContainer(for: schema, configurations: [config])
     }
@@ -63,11 +63,44 @@ struct RecoveryChecks: View {
         try check(Store.hasSavedSet(later.id, context: context) && workout.completedSets.count == 2 && later.weight == 70)
         try check(workout.endedAt != nil && workout.record.totalSets == 2)
         Store.setRest(105, for: [press.id], context: context)
+        // Upgrade a Build 29 file twice, simulating interruption after the first database save.
+        let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        guard let ride = CardioItem.entry(kind: .cycle, end: Date(), seconds: 1800,
+                                          distance: "6.5", kilometers: false, calories: "200")
+        else { throw Failure.check(#line) }
+        let legacy = CardioJournal(timer: CardioTimer(kind: .walk, start: Date()), entries: [ride])
+        for _ in 0..<2 {
+            try legacy.save(to: url)
+            let migrated = try CardioRecord.migrate(file: url, container: source)
+            try check(migrated.entries == [ride] && migrated.timer == legacy.timer)
+            try check(try CardioJournal.load(from: url).entries.isEmpty)
+        }
+        try check(try context.fetchCount(FetchDescriptor<CardioRecord>()) == 1)
         let backup = try WorkoutBackup(context: context)
         let copy = try JSONDecoder().decode(WorkoutBackup.self, from: JSONEncoder().encode(backup))
+        try check(copy.cardio == [ride])
+        var old = copy
+        old.version = 1
+        old.cardio = nil
+        old.cardioCounts = nil
+        let decoded = try JSONDecoder().decode(WorkoutBackup.self, from: JSONEncoder().encode(old))
+        let clean = try container()
+        try decoded.restore(into: clean.mainContext, applySettings: false)
+        try check(try CardioRecord.entries(in: clean.mainContext).isEmpty)
+        try check(try copy.restoreCardio(into: clean.mainContext) == 1)
+        try check(try copy.restoreCardio(into: clean.mainContext) == 0)
+        try check(try clean.mainContext.fetchCount(FetchDescriptor<Workout>()) == 1)
         let destination = try container()
         let target = destination.mainContext
         var invalid = copy
+        invalid.cardio?[0].local = false
+        do {
+            try invalid.restore(into: target, applySettings: false)
+            throw Failure.check(#line)
+        } catch WorkoutBackup.Problem.invalid {}
+        try check(try CardioRecord.entries(in: target).isEmpty)
+        invalid = copy
         invalid.workouts.append(copy.workouts[0])
         do {
             try invalid.restore(into: target, applySettings: false)
@@ -75,6 +108,8 @@ struct RecoveryChecks: View {
         } catch WorkoutBackup.Problem.invalid {}
         try check(try target.fetchCount(FetchDescriptor<Workout>()) == 0)
         try copy.restore(into: target, applySettings: false)
+        try check(try CardioRecord.entries(in: target) == [ride])
+        try check(try copy.restoreCardio(into: target) == 0)
         let restored = try target.fetch(FetchDescriptor<Workout>()).first
         try check(restored?.id == workout.id && restored?.completedSets.count == 2)
         try check(restored?.sortedEntries.first?.historyKey == entry.historyKey)

@@ -6,6 +6,10 @@ struct CardioActions: View {
 
     var body: some View {
         VStack(spacing: 8) {
+            if health.loadFailed {
+                Text("Cardio could not load. Your original file is preserved. Reopen Next Up to retry.")
+                    .foregroundStyle(Theme.amber)
+            }
             Button { showing = true } label: {
                 HStack {
                     Image(systemName: health.journal.timer?.kind.symbol ?? "figure.run")
@@ -26,7 +30,7 @@ struct CardioActions: View {
                 .padding(.horizontal, 16).frame(minHeight: 50)
                 .background(Theme.blueDim, in: RoundedRectangle(cornerRadius: 16))
             }
-            .buttonStyle(.plain).accessibilityIdentifier("logCardio")
+            .buttonStyle(.plain).disabled(health.loadFailed).accessibilityIdentifier("logCardio")
             if !health.cardio.isEmpty { CardioHistoryButton() }
         }
         .sheet(isPresented: $showing) { CardioSheet(timer: health.journal.timer) }
@@ -96,7 +100,7 @@ private struct CardioSheet: View {
                                 Text(clock(elapsed)).monospacedDigit().scaledFont(54, weight: .heavy, design: .rounded)
                                     .lineLimit(1).minimumScaleFactor(0.55)
                                 if timer.end == nil {
-                                    Button("Stop timer") { update { $0.timer?.end = Date() } }
+                                    Button("Stop timer") { update { $0?.end = Date() } }
                                         .buttonStyle(PrimaryButtonStyle()).disabled(elapsed < 1)
                                 } else if elapsed > 86400 {
                                     Text("This timer ran over 24 hours. Discard it and log the completed activity.")
@@ -107,7 +111,7 @@ private struct CardioSheet: View {
                     if manual || timer?.end != nil {
                         fields
                     } else if timer == nil {
-                        Button { update { $0.timer = CardioTimer(kind: kind, start: Date()) } } label: {
+                        Button { update { $0 = CardioTimer(kind: kind, start: Date()) } } label: {
                             Label("Start cardio", systemImage: "play.fill")
                         }.buttonStyle(PrimaryButtonStyle()).accessibilityIdentifier("startCardio")
                         Text("The timer keeps running when you lock your phone. Add distance and calories when you finish.")
@@ -131,7 +135,7 @@ private struct CardioSheet: View {
             .disabled(saving)
             .interactiveDismissDisabled(saving)
             .confirmationDialog("Discard this timer?", isPresented: $discard, titleVisibility: .visible) {
-                Button("Discard", role: .destructive) { update { $0.timer = nil } }
+                Button("Discard", role: .destructive) { update { $0 = nil } }
             }
             .alert(saved ? "Saved in Next Up" : "Check cardio", isPresented: Binding(
                 get: { message != nil }, set: { if !$0 { message = nil } })) {
@@ -166,15 +170,17 @@ private struct CardioSheet: View {
             if health.connected && health.savingAllowed {
                 Toggle("Also save to Apple Health", isOn: $share)
             }
-            Text(share ? "Shares the workout and permitted metrics. Only share if you didn’t record it elsewhere." : "Saved on this iPhone.")
+            Text(share ? "Shares the workout and permitted metrics. Only share if you didn’t record it elsewhere." : "Saved in Next Up. Syncs when private iCloud is available.")
                 .font(.footnote).foregroundStyle(Theme.muted)
             Button(saving ? "Saving…" : "Save cardio") { save() }
                 .buttonStyle(PrimaryButtonStyle()).accessibilityIdentifier("saveCardio")
         }.textFieldStyle(.roundedBorder).focused($typing)
     }
 
-    private func update(_ change: (inout CardioJournal) -> Void) {
-        do { try health.updateJournal(change) }
+    private func update(_ change: (inout CardioTimer?) -> Void) {
+        var next = timer
+        change(&next)
+        do { try health.setTimer(next) }
         catch { message = "Couldn’t update cardio on this phone. Check storage and try again." }
     }
 
@@ -190,7 +196,7 @@ private struct CardioSheet: View {
             return
         }
         do {
-            try health.updateJournal { $0.entries.append(item); $0.timer = nil }
+            try health.logCardio(item)
         } catch {
             message = "Couldn’t save cardio. Check storage and try again."
             return
@@ -241,11 +247,11 @@ struct CardioHistoryButton: View {
                     .alert("Delete from Next Up?", isPresented: Binding(get: { removing != nil },
                         set: { if !$0 { removing = nil } }), presenting: removing) { entry in
                         Button("Delete", role: .destructive) {
-                            do { try health.updateJournal { $0.entries.removeAll { $0.id == entry.id } } }
+                            do { try health.removeCardio(entry) }
                             catch { failed = true }
                         }
                         Button("Cancel", role: .cancel) {}
-                    } message: { _ in Text("Apple Health keeps its own copy if shared. It may appear again as imported cardio.") }
+                    } message: { _ in Text("Deletion syncs to your other devices. Apple Health keeps its own copy if shared. It may appear again as imported cardio.") }
                     .alert("Couldn’t delete cardio", isPresented: $failed) { Button("OK") {} }
                 }
             }

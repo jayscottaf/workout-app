@@ -1,5 +1,6 @@
 import Foundation
 import HealthKit
+import SwiftData
 
 /// Apple Health: reads cardio workouts and body weight; writes lifting sessions back.
 @MainActor
@@ -7,16 +8,46 @@ final class HealthService: ObservableObject {
     @Published private(set) var imported: [CardioItem] = []
     @Published private(set) var journal = CardioJournal()
     private var file: URL? { demo ? nil : URL.applicationSupportDirectory.appending(path: "cardio.json") }
-    private var loadFailed = false
-    var cardio: [CardioItem] { journal.merged(with: imported) }
+    private let container: ModelContainer
+    private(set) var loadFailed = false
+    @Published private(set) var cardio: [CardioItem] = []
 
-    func updateJournal(_ change: (inout CardioJournal) -> Void) throws {
-        guard !loadFailed else { throw CocoaError(.fileReadCorruptFile) }
-        var copy = journal
-        change(&copy)
-        try copy.save(to: file)
-        journal = copy
+    func receiveCardio(_ rows: [CardioItem]) {
+        journal.entries = CardioItem.distinct(rows)
+        cardio = journal.merged(with: imported)
     }
+
+    func setTimer(_ timer: CardioTimer?) throws {
+        guard !loadFailed else { throw CocoaError(.fileReadCorruptFile) }
+        try CardioJournal(timer: timer).save(to: file)
+        journal.timer = timer
+    }
+
+    func logCardio(_ entry: CardioItem) throws {
+        guard !loadFailed else { throw CocoaError(.fileReadCorruptFile) }
+        let context = ModelContext(container)
+        guard try CardioRecord.stage([entry], in: context) == 1 else { throw WorkoutBackup.Problem.existing }
+        let rows = try CardioRecord.entries(in: context)
+        try context.save()
+        receiveCardio(rows)
+        if journal.timer != nil {
+            // The workout is already durable. A failed timer cleanup must not prompt a second save.
+            do { try setTimer(nil) }
+            catch { journal.timer = nil; lastError = "Cardio saved. Discard the old timer if it reappears." }
+        }
+    }
+
+    func removeCardio(_ entry: CardioItem) throws {
+        guard entry.local, !loadFailed else { throw WorkoutBackup.Problem.invalid }
+        let context = ModelContext(container)
+        for row in try context.fetch(FetchDescriptor<CardioRecord>()) {
+            if let item = row.item, entry.matches(item) { context.delete(row) }
+        }
+        let rows = try CardioRecord.entries(in: context)
+        try context.save()
+        receiveCardio(rows)
+    }
+
     @Published var bodyWeight: Double?
     @Published var bodyWeightDate: Date?
     @Published var connected: Bool
@@ -43,12 +74,16 @@ final class HealthService: ObservableObject {
     private let store = HKHealthStore()
     private static let connectedKey = "healthConnected"
 
-    init() {
+    init(container: ModelContainer, available: Bool) {
+        self.container = container
         connected = UserDefaults.standard.bool(forKey: Self.connectedKey)
         if !demo {
             checkSaving()
-            if let file {
-                do { journal = try CardioJournal.load(from: file) }
+            if available, let file {
+                do {
+                    journal = try CardioRecord.migrate(file: file, container: container)
+                    cardio = journal.merged(with: [])
+                }
                 catch { loadFailed = true }
             }
         }
@@ -108,7 +143,10 @@ final class HealthService: ObservableObject {
         guard !demo, connected, isAvailable else { return }
         await askForNewTypesIfNeeded()
         checkSaving()
-        if let items = try? await fetchCardio() { imported = items }
+        if let items = try? await fetchCardio() {
+            imported = items
+            cardio = journal.merged(with: imported)
+        }
         // Reading turned off in Health returns nothing rather than an error, so clear what was shown.
         if let sample = try? await fetchLatestWeight() {
             bodyWeight = sample.quantity.doubleValue(for: .pound())

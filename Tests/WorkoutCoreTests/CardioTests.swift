@@ -68,3 +68,29 @@ final class CardioJournalTests: XCTestCase {
         XCTAssertEqual(Streak.status(dates: [], cardioDates: rows.map(\.date), goal: 1, now: now).cardio, 1)
     }
 }
+
+extension CardioJournalTests {
+    func testRestoreThenCloudAndHealthInEitherOrder() throws {
+        let run = try XCTUnwrap(CardioItem.entry(kind: .run, end: now, seconds: 1200,
+                                                 distance: "2", kilometers: false, calories: "200"))
+        let cloud = try JSONDecoder().decode(CardioItem.self, from: JSONEncoder().encode(run))
+        let health = CardioItem(id: run.id, date: run.date, kind: .run, minutes: 20, miles: nil)
+        let watch = CardioItem(id: UUID(), date: run.date.addingTimeInterval(-20), kind: .run,
+                               minutes: 20, miles: 2.01)
+        let journal = CardioJournal(entries: [run, cloud])
+        XCTAssertEqual(journal.merged(with: [health, watch]), [run])
+        XCTAssertEqual(journal.merged(with: [watch, health]), [run])
+        XCTAssertEqual(CardioJournal().merged(with: [watch, health]).count, 1)
+        XCTAssertFalse(health.validTrainingEntry)
+        XCTAssertTrue(run.validTrainingEntry)
+    }
+
+    func testSeparateIntervalsAndDifferentKindsRemainVisible() throws {
+        let items = try [(-60, CardioKind.walk), (0, .walk), (0, .stairs)].map { offset, kind in
+            try XCTUnwrap(CardioItem.entry(kind: kind, end: now.addingTimeInterval(Double(offset)),
+                                          seconds: 60, distance: "", kilometers: false, calories: ""))
+        }
+        XCTAssertEqual(CardioItem.distinct(items + items).count, 3)
+        XCTAssertEqual(CardioItem.distinct(items), CardioItem.distinct(items.reversed()))
+    }
+}

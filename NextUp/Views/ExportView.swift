@@ -129,6 +129,7 @@ extension Store {
 
 /// Settings section: save or send your whole history as a spreadsheet file.
 struct ExportSection: View {
+    @EnvironmentObject private var health: HealthService
     @Environment(\.modelContext) private var context
     @Query(sort: \Workout.startedAt) private var workouts: [Workout]
     @State private var file: ExportFile?
@@ -157,6 +158,10 @@ struct ExportSection: View {
             .accessibilityIdentifier("importCSV")
             Button {
                 do {
+                    guard !health.loadFailed else {
+                        importMessage = "Cardio could not be loaded. Reopen Next Up before saving a backup."
+                        return
+                    }
                     try context.save()
                     backup = BackupFile(data: try JSONEncoder().encode(WorkoutBackup(context: context)))
                 } catch { importMessage = error.localizedDescription }
@@ -174,7 +179,7 @@ struct ExportSection: View {
         } header: {
             Text("Your data")
         } footer: {
-            Text("CSV lists your logged sets. A backup includes your workouts, gym names, machine notes, custom exercises, routine and training settings. Save it somewhere private. Restore requires a fresh setup. Phone cardio, Health samples and access permissions are not included.\n\nWorkouts and gyms can sync through your private iCloud account when available. A backup is a separate copy you control.")
+            Text("CSV lists your logged sets. A backup includes lifting and completed Next Up cardio, gym names, machine notes, custom exercises, routine and training settings. Save it somewhere private. Full restore requires a fresh setup. You can also restore just missing cardio. Unfinished timers, Apple Health imports and permissions stay separate.\n\nLifting, Next Up cardio and gyms can sync through your private iCloud account when available. A backup is a separate copy you control.")
         }
         .fileExporter(isPresented: Binding(get: { backup != nil }, set: { if !$0 { backup = nil } }),
                       document: backup, contentType: .json, defaultFilename: "Next Up backup") { result in
@@ -261,15 +266,31 @@ private struct ImportPreview: View {
                 case .backup(let copy):
                     Section("Backup from \(copy.created.formatted())") {
                         Text("\(copy.workouts.count) workouts · \(copy.setCount) sets")
+                        if let cardio = copy.cardio {
+                            Text("\(cardio.count) Next Up cardio sessions")
+                        } else {
+                            Text("Older backup · no cardio included")
+                        }
                         Text("\(copy.gyms.count) gyms · \(copy.exercises.count) custom exercises")
                         Text("\(copy.days.count) routine days · \(copy.unit.symbol)")
+                    }
+                    if let cardio = copy.cardio, !cardio.isEmpty {
+                        Section {
+                            Button("Restore missing cardio only") {
+                                do {
+                                    let count = try copy.restoreCardio(into: context)
+                                    done("Added \(count) cardio sessions. Skipped \(cardio.count - count) already saved.")
+                                } catch { problem = error.localizedDescription }
+                            }
+                            Text("Keeps your lifting, gyms and settings. Matching sessions appear once. Nothing is written to Apple Health.")
+                        }
                     }
                     Section {
                         Text("This restores your routine and training preferences. Existing workouts and customized gyms are protected. Let iCloud finish syncing before restoring.")
                         Button("Restore training data") {
                             do {
                                 try copy.restore(into: context)
-                                done("Restored \(copy.workouts.count) workouts and \(copy.setCount) sets.")
+                                done("Restored \(copy.workouts.count) workouts and \(copy.setCount) sets. Merged \(copy.cardio?.count ?? 0) cardio sessions.")
                             } catch { problem = error.localizedDescription }
                         }.disabled(!existing.isEmpty)
                         if !existing.isEmpty { Text("This iPhone already has workouts. Restore requires an empty history.") }

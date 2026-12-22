@@ -1,8 +1,7 @@
 // GET /api/export?key=...&what=waitlist|suggestions|board[&format=csv]
 // For Jason (and Claude's weekly summary) to read submissions. Needs EXPORT_KEY.
 import { timingSafeEqual } from 'node:crypto';
-import { list } from '@vercel/blob';
-import { path, readJson, json, IDEAS, tally } from './_lib.js';
+import { ENV, query, json, IDEAS, tally, voteCounts } from './_lib.js';
 
 function ok(key) {
   const want = process.env.EXPORT_KEY || '';
@@ -11,22 +10,13 @@ function ok(key) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-async function readAll(prefix) {
-  const out = [];
-  let cursor;
-  do {
-    const r = await list({ prefix: path(prefix), cursor, limit: 1000 });
-    for (const b of r.blobs) {
-      const { data } = await readJson(b.pathname.replace(/^(production|preview)\//, ''));
-      if (data) out.push(data);
-    }
-    cursor = r.hasMore ? r.cursor : undefined;
-  } while (cursor);
-  return out;
-}
+const LISTS = {
+  waitlist: (sql) => sql`SELECT email, train, gripe, ref, country, joined, updated FROM waitlist WHERE env = ${ENV} ORDER BY joined`,
+  suggestions: (sql) => sql`SELECT idea, email, ref, country, created_at AS "at" FROM suggestions WHERE env = ${ENV} ORDER BY created_at, id`,
+};
 
 const csvCell = (v) => {
-  let s = v == null ? '' : String(v);
+  let s = v == null ? '' : v instanceof Date ? v.toISOString() : String(v);
   if (/^[=+\-@]/.test(s)) s = "'" + s; // stop spreadsheet formulas
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
@@ -42,12 +32,16 @@ export async function GET(request) {
   const what = u.searchParams.get('what') || 'waitlist';
   let rows;
   if (what === 'board') {
-    const { data } = await readJson('board/state.json');
-    const counts = tally(data);
+    const [votes, refs, [{ updated }]] = await query((sql) => sql.transaction([
+      voteCounts(sql),
+      sql`SELECT ref, count(*)::int AS votes FROM votes WHERE env = ${ENV} AND ref IS NOT NULL GROUP BY ref`,
+      sql`SELECT max(created_at) AS updated FROM votes WHERE env = ${ENV}`,
+    ]));
+    const counts = tally(votes);
     rows = IDEAS.map((i) => ({ idea: i.title, votes: counts[i.id] })).sort((a, b) => b.votes - a.votes);
-    if (u.searchParams.get('format') !== 'csv') return json({ ideas: rows, refs: data?.refs || {}, updated: data?.updated || null });
-  } else if (what === 'waitlist' || what === 'suggestions') {
-    rows = (await readAll(`${what}/`)).sort((a, b) => String(a.joined || a.at).localeCompare(String(b.joined || b.at)));
+    if (u.searchParams.get('format') !== 'csv') return json({ ideas: rows, refs: Object.fromEntries(refs.map((r) => [r.ref, r.votes])), updated });
+  } else if (Object.hasOwn(LISTS, what)) {
+    rows = await query(LISTS[what]);
   } else return json({ error: 'Unknown export' }, 400);
   if (u.searchParams.get('format') === 'csv') {
     return new Response(toCsv(rows), { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="nextup-${what}.csv"`, 'cache-control': 'no-store' } });

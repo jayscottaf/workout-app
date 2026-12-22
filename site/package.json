@@ -6,6 +6,9 @@
     "test": "node --experimental-test-module-mocks --test"
   },
   "dependencies": {
-    "@vercel/blob": "2.9.0"
+    "@neondatabase/serverless": "1.2.2"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.4"
   }
 }

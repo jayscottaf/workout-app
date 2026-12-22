@@ -1,34 +1,29 @@
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { PGlite } from '@electric-sql/pglite';
 
 // These tests must never read or write the deployed waitlist.
 process.env.VERCEL_ENV = 'preview';
 process.env.EXPORT_KEY = 'local-test-only';
 process.env.HASH_SALT = 'local-test-only';
-const blobs = new Map();
-class BlobPreconditionFailedError extends Error {}
-let version = 0;
-mock.module('@vercel/blob', { namedExports: {
-  BlobPreconditionFailedError,
-  async get(key, options) {
-    assert.equal(options.access, 'private');
-    const item = blobs.get(key);
-    return item ? { statusCode: 200, stream: item.body, blob: { etag: item.etag } } : null;
-  },
-  async put(key, body, options) {
-    assert.ok(key.startsWith('preview/'));
-    assert.equal(options.access, 'private');
-    const prior = blobs.get(key);
-    if (options.ifMatch ? prior?.etag !== options.ifMatch : prior && !options.allowOverwrite) {
-      throw new BlobPreconditionFailedError();
-    }
-    blobs.set(key, { body, etag: String(++version) });
-  },
-  async list({ prefix }) {
-    return { blobs: [...blobs.keys()].filter(k => k.startsWith(prefix)).map(pathname => ({ pathname })) };
-  },
-} });
+process.env.DATABASE_URL = 'postgres://local-test-only';
+// A real Postgres running in memory stands in for Neon, so the SQL itself is tested.
+const pg = new PGlite();
+const neon = () => {
+  const sql = (strings, ...values) => {
+    const text = strings.reduce((q, part, i) => q + '$' + i + part);
+    const run = async db => (await db.query(text, values)).rows;
+    return { run, then: (ok, fail) => run(pg).then(ok, fail) };
+  };
+  sql.transaction = queries => pg.transaction(async tx => {
+    const results = [];
+    for (const q of queries) results.push(await q.run(tx));
+    return results;
+  });
+  return sql;
+};
+mock.module('@neondatabase/serverless', { namedExports: { neon } });
 const { POST: signup } = await import('../api/waitlist.js');
 const { POST: vote } = await import('../api/vote.js');
 const { POST: suggest } = await import('../api/suggest.js');
@@ -58,6 +53,8 @@ test('signup is private, repeat visits update one entry and keep the original re
   assert.equal(rows.length, 1);
   assert.equal(rows[0].train, 'home');
   assert.equal(rows[0].ref, 'beta');
+  assert.ok(rows[0].updated > rows[0].joined);
+  assert.match(await (await report('what=waitlist&format=csv')).text(), /tester@example\.com,home,,beta,,\d{4}-\d\d-\d\dT/);
 });
 test('repeated votes, collisions and undo preserve the public tally', async () => {
   const idea = 'levels';
@@ -65,10 +62,19 @@ test('repeated votes, collisions and undo preserve the public tally', async () =
   for (const response of responses) assert.equal(response.status, 200);
   assert.equal((await (await board()).json()).counts[idea], 1);
   assert.equal((await (await vote(post('vote', { idea, on: false }))).json()).counts[idea], 0);
+  await vote(post('vote', { idea, ref: 'Reddit' }));
+  const { ideas, refs, updated } = await (await report('what=board')).json();
+  assert.equal(ideas[0].votes, 1);
+  assert.deepEqual(refs, { reddit: 1 });
+  assert.ok(updated);
 });
 test('private suggestions appear in the export only', async () => {
   const idea = 'Remember my seat height';
   assert.equal((await suggest(post('suggest', { idea }))).status, 200);
   assert.ok((await (await report('what=suggestions&format=csv')).text()).includes(idea));
   assert.ok(!(await (await board()).text()).includes(idea));
+});
+test('preview never shows production rows', async () => {
+  await pg.query("INSERT INTO votes (env, idea, voter) VALUES ('production', 'wrapped', 'someone')");
+  assert.equal((await (await board()).json()).counts.wrapped, 0);
 });

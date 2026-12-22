@@ -1,11 +1,10 @@
 // Shared helpers for the landing page's small API.
-// Storage: one private Vercel Blob store. Paths are prefixed by environment
-// (production/ or preview/) so test data never mixes with real signups.
-import { createHash, randomBytes } from 'node:crypto';
-import { get, put, BlobPreconditionFailedError } from '@vercel/blob';
+// Storage: Neon Postgres (DATABASE_URL). Every row carries the environment
+// (production or preview) so test data never mixes with real signups.
+import { createHash } from 'node:crypto';
+import { neon } from '@neondatabase/serverless';
 
 export const ENV = process.env.VERCEL_ENV === 'production' ? 'production' : 'preview';
-export const path = (p) => `${ENV}/${p}`;
 
 // The ideas people can vote on. Change the list here; votes are kept by id.
 export const IDEAS = [
@@ -70,7 +69,6 @@ export function emailKey(email) {
   const salt = process.env.HASH_SALT || 'nextup';
   return createHash('sha256').update(`${salt}|${email}`).digest('hex').slice(0, 24);
 }
-export const rid = () => `${Date.now()}-${randomBytes(4).toString('hex')}`;
 
 export function clean(s, max) {
   if (s == null) return '';
@@ -83,37 +81,56 @@ export function country(request) {
   return clean(request.headers.get('x-vercel-ip-country'), 2);
 }
 
-export async function readJson(pathname) {
-  const r = await get(path(pathname), { access: 'private', useCache: false });
-  if (!r || r.statusCode !== 200) return { data: null, etag: null };
-  const text = await new Response(r.stream).text();
-  return { data: JSON.parse(text), etag: r.blob.etag };
-}
+const createTables = (sql) => sql.transaction([
+  sql`CREATE TABLE IF NOT EXISTS votes (
+    env text NOT NULL,
+    idea text NOT NULL,
+    voter text NOT NULL,
+    ref text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (env, idea, voter)
+  )`,
+  sql`CREATE TABLE IF NOT EXISTS waitlist (
+    env text NOT NULL,
+    email_key text NOT NULL,
+    email text NOT NULL,
+    train text,
+    gripe text,
+    ref text,
+    country text,
+    joined timestamptz NOT NULL DEFAULT now(),
+    updated timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (env, email_key)
+  )`,
+  sql`CREATE TABLE IF NOT EXISTS suggestions (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    env text NOT NULL,
+    idea text NOT NULL,
+    email text,
+    ref text,
+    country text,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+]);
 
-export async function writeJson(pathname, data, opts = {}) {
-  return put(path(pathname), JSON.stringify(data), {
-    access: 'private', contentType: 'application/json', addRandomSuffix: false, ...opts,
-  });
-}
-
-// Read-modify-write with an ETag check, retried when two writes collide.
-export async function updateJson(pathname, fallback, mutate, tries = 4) {
-  for (let i = 0; i < tries; i++) {
-    const { data, etag } = await readJson(pathname);
-    const next = mutate(data ?? structuredClone(fallback));
-    try {
-      await writeJson(pathname, next, etag ? { ifMatch: etag } : { allowOverwrite: false });
-      return next;
-    } catch (e) {
-      const conflict = e instanceof BlobPreconditionFailedError || /already exists|precondition/i.test(String(e?.message));
-      if (!conflict || i === tries - 1) throw e;
-      await new Promise((r) => setTimeout(r, 60 + Math.random() * 120));
-    }
+// Runs queries against the database. On a brand new database the tables are
+// created the first time a query finds them missing, then the query runs again.
+let client;
+export async function query(run) {
+  client ??= neon(process.env.DATABASE_URL);
+  try {
+    return await run(client);
+  } catch (e) {
+    if (e?.code !== '42P01') throw e; // undefined_table
+    // Another request may be creating them too; if this fails, the retry decides.
+    await createTables(client).catch((err) => console.warn('create tables', err));
+    return run(client);
   }
 }
 
-export function tally(state) {
-  const counts = {};
-  for (const i of IDEAS) counts[i.id] = state?.votes?.[i.id]?.length || 0;
-  return counts;
+export const voteCounts = (sql) => sql`SELECT idea, count(*)::int AS votes FROM votes WHERE env = ${ENV} GROUP BY idea`;
+
+export function tally(rows) {
+  const votes = new Map((rows || []).map((r) => [r.idea, r.votes]));
+  return Object.fromEntries(IDEAS.map((i) => [i.id, votes.get(i.id) || 0]));
 }

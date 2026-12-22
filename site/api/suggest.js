@@ -1,5 +1,5 @@
 // POST /api/suggest {idea, email?, ref, t}: a new feature idea. Saved privately for review, never shown publicly.
-import { guard, json, writeJson, rid, clean, cleanRef, country } from './_lib.js';
+import { ENV, guard, json, query, clean, cleanRef, country } from './_lib.js';
 
 export async function POST(request) {
   const g = await guard(request, { maxPerMin: 4 });
@@ -11,9 +11,9 @@ export async function POST(request) {
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return json({ error: 'That email doesn’t look right.' }, 400);
   if (bot) return json({ ok: true });
   try {
-    await writeJson(`suggestions/${rid()}.json`, {
-      idea, email: email || null, ref: cleanRef(body.ref) || null, country: country(request) || null, at: new Date().toISOString(),
-    });
+    await query((sql) => sql`
+      INSERT INTO suggestions (env, idea, email, ref, country)
+      VALUES (${ENV}, ${idea}, ${email || null}, ${cleanRef(body.ref) || null}, ${country(request) || null})`);
     return json({ ok: true });
   } catch (e) {
     console.error('suggest', e);

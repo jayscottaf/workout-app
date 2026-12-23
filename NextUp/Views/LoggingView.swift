@@ -325,6 +325,7 @@ struct LoggingView: View {
                     .tracking(-0.5)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("currentExercise")
                 // On large text the active set takes priority over the descriptive subtitle.
                 if dynamicTypeSize > .large, let set = entry.nextSet {
                     activeCard(set, entry: entry, history: history)

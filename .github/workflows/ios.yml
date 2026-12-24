@@ -21,6 +21,24 @@ jobs:
       - uses: actions/checkout@v4
       - run: swift test
 
+  mac-wait:
+    name: Mac availability
+    # If GitHub has no Mac free, cancels the run (no email, not a pass) instead of letting it fail.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    continue-on-error: true
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - run: .github/scripts/cancel-if-no-mac.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WATCH_JOB: Mac availability
+          MAX_WAIT: 1 # temporary, to try the cancel path for real
+          POLL: 3
+
   simulator:
     name: Build and run in iPhone simulator
     runs-on: macos-15

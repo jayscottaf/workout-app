@@ -15,6 +15,7 @@ struct SummaryView: View {
     @AppStorage("weeklyGoal") private var weeklyGoal = 3
     @AppStorage(CardioSetting.key) private var cardioCounts = true
     @EnvironmentObject private var health: HealthService
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var confirmDelete = false
     @State private var appeared = false
     @State private var editing = false
@@ -496,14 +497,17 @@ struct SummaryView: View {
             }
             VStack(spacing: 8) {
                 ForEach(records) { set in
-                    HStack {
+                    // At the largest text the weight goes under the name, so neither splits.
+                    let row = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                                                                 : AnyLayout(HStackLayout(spacing: 8))
+                    row {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(set.entry?.name ?? "Exercise").scaledFont(15, weight: .heavy)
                             Text(set.prKind?.text(weight: set.weight, reps: set.reps) ?? "Personal record")
                                 .scaledFont(13)
                                 .foregroundStyle(Theme.onVoltSoft)
                         }
-                        Spacer(minLength: 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         Text(set.weight > 0 ? "\(Fmt.weight(set.weight)) × \(set.reps)" : "\(set.reps) reps")
                             .scaledFont(18, weight: .heavy, design: .rounded)
                             .monospacedDigit()

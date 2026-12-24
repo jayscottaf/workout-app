@@ -88,7 +88,7 @@ Each exercise has a rep range, for example 8 to 12.
 - **More than four weeks away:** start about 10% lighter.
 - **During the workout:** log a different weight than planned and the sets still to come follow the last one you logged.
 - **How it felt (optional):** every set marked easy at the top of the range jumps two steps; any set marked
-  failed holds the weight until every set is clean.
+  failed holds the weight until every set is clean. With a different weight on each set, this only changes that set.
 - **First time on a machine:** a light starting guess; whatever you log becomes the baseline.
 
 A set is a personal record when it is the heaviest weight, the most reps at that heaviest weight, or the best estimated

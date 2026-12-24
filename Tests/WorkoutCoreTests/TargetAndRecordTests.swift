@@ -91,6 +91,36 @@ final class TargetAndRecordTests: XCTestCase {
         XCTAssertEqual(one.targets.map(\.weight), [25, 25, 25])
     }
 
+    func testOnALadderAFailedOrEasySetOnlyChangesItself() {
+        var last = session(4, [(20, 12), (25, 12), (30, 12)])
+        last.sets[2].effort = .failed
+        XCTAssertEqual(curl([last]).targets.map(\.weight), [25, 30, 30])
+        last.sets[2].effort = nil
+        last.sets[0].effort = .easy
+        let s = curl([last])
+        XCTAssertEqual(s.targets.map(\.weight), [30, 30, 35])
+        XCTAssertFalse(s.explanation.contains("The rest wait"), s.explanation)
+    }
+
+    func testTheTextOnlyMentionsSetsInTodaysWorkout() {
+        let s = Progression.suggest(sessions: [session(4, [(20, 11), (25, 11), (30, 12)])], range: 10...12, increment: 5,
+                                    starterWeight: 20, bodyweight: false, setCount: 2, now: now)
+        XCTAssertEqual(s.targets.map(\.weight), [20, 25])
+        XCTAssertFalse(s.explanation.contains("30 lb"), s.explanation)
+    }
+
+    func testTheLightestWeightIsNotCalledLighter() {
+        let s = curl([session(3, [(5, 8), (10, 11)]), session(6, [(5, 8), (10, 10)])])
+        XCTAssertEqual(s.targets.map(\.weight), [5, 10])
+        XCTAssertFalse(s.explanation.contains("lighter"), s.explanation)
+    }
+
+    func testGoingUpToEvenWeightsIsNotAStall() {
+        let even: [(Double, Int)] = [(25, 11), (25, 11), (25, 11)]
+        let s = curl([session(3, even), session(6, even), session(9, [(20, 12), (25, 11), (25, 11)])])
+        XCTAssertEqual(s.kind, .progress)
+    }
+
     // MARK: after a break
 
     func testShortBreakKeepsStrongSetsAndSmallDumbbells() {

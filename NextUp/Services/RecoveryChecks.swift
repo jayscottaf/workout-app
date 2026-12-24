@@ -67,10 +67,10 @@ struct RecoveryChecks: View {
         // A better set takes the badge, and gives it back when it is un-checked.
         let past = Store.start(plan: [plan], day: day, quick: false, gym: gym, context: context,
                                startedAt: Date().addingTimeInterval(-86_400))
-        guard let old = past.sortedEntries.first, old.historyKey == entry.historyKey else { throw Failure.check(#line) }
-        old.sortedSets[0].weight = max(planned - 20, 5)
-        old.sortedSets[0].reps = 1
-        Store.complete(old.sortedSets[0], in: old, history: History([]), context: context)
+        guard let earlier = past.sortedEntries.first, earlier.historyKey == entry.historyKey else { throw Failure.check(#line) }
+        earlier.sortedSets[0].weight = max(planned - 20, 5)
+        earlier.sortedSets[0].reps = 1
+        Store.complete(earlier.sortedSets[0], in: earlier, history: History([]), context: context)
         try check(Store.finish(past, context: context, at: Date().addingTimeInterval(-80_000)))
         let before = Store.history([past])
         Store.reopen(first, context: context)

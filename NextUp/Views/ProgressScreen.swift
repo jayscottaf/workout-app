@@ -389,14 +389,17 @@ struct ProgressScreen: View {
             }
             ForEach(Array(records.prefix(5).enumerated()), id: \.element.set.id) { index, item in
                 if index > 0 { Rectangle().fill(Theme.line).frame(height: 1) }
-                HStack(alignment: .top) {
+                // At the largest text the weight goes under the name, so neither splits.
+                let row = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                                                             : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+                row {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.set.entry?.name ?? "Exercise").scaledFont(15, weight: .bold)
                         Text(recordDetail(item.set, item.workout))
                             .scaledFont(13)
                             .foregroundStyle(Theme.muted)
                     }
-                    Spacer(minLength: 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     Text(item.set.weight > 0 ? "\(Fmt.lb(item.set.weight)) × \(item.set.reps)" : "\(item.set.reps) reps")
                         .scaledFont(15, weight: .heavy)
                         .monospacedDigit()

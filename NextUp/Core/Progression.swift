@@ -70,7 +70,7 @@ enum Progression {
                         setCount: Int? = nil, now: Date = Date(),
                         config: ProgressionConfig = ProgressionConfig()) -> Suggestion {
         var suggestion = base(sessions: sessions, range: range, increment: increment, start: start, starterWeight: starterWeight,
-                              bodyweight: bodyweight, timed: timed, assisted: assisted, now: now, config: config)
+                              bodyweight: bodyweight, timed: timed, assisted: assisted, setCount: setCount, now: now, config: config)
         if let setCount, setCount > 0, !suggestion.targets.isEmpty {
             var targets = Array(suggestion.targets.prefix(setCount))
             while targets.count < setCount, var next = targets.last {
@@ -88,7 +88,7 @@ enum Progression {
     }
 
     private static func base(sessions: [Session], range: ClosedRange<Int>, increment: Double, start: Double, starterWeight: Double,
-                             bodyweight: Bool, timed: Bool, assisted: Bool, now: Date, config: ProgressionConfig) -> Suggestion {
+                             bodyweight: Bool, timed: Bool, assisted: Bool, setCount: Int?, now: Date, config: ProgressionConfig) -> Suggestion {
         let low = range.lowerBound, high = range.upperBound
         // One or more steps harder. On assisted machines that means less help, never below none.
         func harder(_ weight: Double, steps: Double = 1) -> Double {
@@ -173,8 +173,13 @@ enum Progression {
             return Suggestion(kind: .progress, targets: targets, explanation: text)
         }
 
+        let mixed = Set(last.sets.map(\.weight)).count > 1
+        // On a ladder, a failed set or a single easy one only changes its own target (see below).
+        let judgedAlone = mixed && (last.sets.contains { $0.effort == .failed }
+            || (last.sets.contains { $0.effort == .easy } && !last.sets.allSatisfy { $0.effort == .easy }))
+
         // Top of the range on every set: go up one step.
-        if last.sets.allSatisfy({ $0.reps >= high }) {
+        if !judgedAlone, last.sets.allSatisfy({ $0.reps >= high }) {
             // You marked a set as failed: make this weight solid before moving on.
             if last.sets.contains(where: { $0.effort == .failed }) {
                 let targets = last.sets.map { SetTarget(weight: $0.weight, reps: high, lastWeight: $0.weight, lastReps: $0.reps) }
@@ -201,8 +206,9 @@ enum Progression {
 
         // A different weight on each set (say 20, 25, 30), today or last time: judge each set against itself,
         // so one that reached the top goes up and one that fell short twice backs off without the others.
-        let mixed = Set(last.sets.map(\.weight)).count > 1
         if mixed || (sessions.count > 1 && Set(sessions[1].sets.map(\.weight)).count > 1) {
+            // What the text talks about: only sets in today's workout (a quick day has fewer).
+            let shown = min(setCount.map { max($0, 1) } ?? last.sets.count, last.sets.count)
             var up: [SetRecord] = [], down: [SetRecord] = [], stalled = 0
             let targets = last.sets.enumerated().map { index, set -> SetTarget in
                 // The same set in the sessions before, while it was on this weight.
@@ -216,16 +222,17 @@ enum Progression {
                 if mixed, set.reps >= high, set.effort != .failed, set.weight > 0 {
                     weight = harder(set.weight, steps: set.effort == .easy ? 2 : 1)
                     reps = low
-                    up.append(set)
+                    if index < shown { up.append(set) }
                 } else if set.weight > 0, set.reps < low, let before = earlier.first, before.reps < low {
                     weight = easier(set.weight, factor: config.backOffFactor)
                     reps = clamp(set.reps + 2, low, high)
-                    down.append(set)
+                    // Already on the lightest weight: it cannot drop, only rebuild its reps.
+                    if index < shown, weight != set.weight { down.append(set) }
                 } else if set.effort == .failed {
                     reps = clamp(set.reps, low, high)
                 } else if set.reps >= low, earlier.count == 2, set.reps <= earlier[0].reps, earlier[0].reps <= earlier[1].reps {
                     reps = clamp(set.reps, low, high)
-                    stalled += 1
+                    if index < shown { stalled += 1 }
                 }
                 return SetTarget(weight: weight, reps: reps, lastWeight: set.weight, lastReps: set.reps)
             }
@@ -237,19 +244,19 @@ enum Progression {
             let eased = "\(named(down)) fell under \(low) \(unit) twice in a row and \(down.count == 1 ? "gets" : "get") \(assisted ? "a little more help" : "lighter") to rebuild."
             if !up.isEmpty {
                 return Suggestion(kind: .increase, targets: targets,
-                                  explanation: lead + raised + (down.isEmpty ? " The rest wait until they get there too." : " " + eased))
+                                  explanation: lead + raised + (!down.isEmpty ? " " + eased : up.count < shown ? " The rest wait until they get there too." : ""))
             }
             if !down.isEmpty {
                 return Suggestion(kind: .backOff, targets: targets,
-                                  explanation: lead + eased + (down.count < targets.count ? " The rest carry on as they were." : ""))
+                                  explanation: lead + eased + (down.count < shown ? " The rest carry on as they were." : ""))
             }
-            if stalled == targets.count {
+            if stalled == shown {
                 return Suggestion(kind: .hold, targets: targets,
                                   explanation: "Two sessions without progress on any set. Hold here today: match last time with clean reps before pushing on.")
             }
             if mixed {
                 return Suggestion(kind: .progress, targets: targets,
-                                  explanation: lead + "Same weights as last time. A set that reaches \(high) \(unit) \(assisted ? "gets less help" : "goes up") next time.")
+                                  explanation: lead + "Same weights as last time. A clean set of \(high) \(unit) \(assisted ? "gets less help" : "goes up") next time.")
             }
             return Suggestion(kind: .progress, targets: targets, explanation: sameWeight)
         }
@@ -288,7 +295,9 @@ enum Progression {
             var miss = session.sets.contains { $0.reps < low }
             if !miss, i + 1 < sessions.count {
                 let previous = sessions[i + 1]
-                miss = abs(session.topWeight - previous.topWeight) < 0.01 && session.totalReps <= previous.totalReps
+                // A set that changed weight since is not a repeat of the session before.
+                let sameWeights = zip(session.sets, previous.sets).allSatisfy { abs($0.weight - $1.weight) < 0.01 }
+                miss = sameWeights && abs(session.topWeight - previous.topWeight) < 0.01 && session.totalReps <= previous.totalReps
             }
             if miss { streak += 1 } else { break }
         }

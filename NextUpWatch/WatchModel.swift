@@ -346,12 +346,12 @@ final class WatchModel: NSObject, ObservableObject {
                     if wanted, active.reopenedAt != nil, let began = tracker.startedAt, began > begin.addingTimeInterval(30) {
                         // Carried on after Finish, but the phone's copy came after recording began:
                         // record from the start, or the shorter entry would replace the one already saved.
+                        // A new recording can need the app on screen: until then this one runs on, unclaimed.
+                        guard WKApplication.shared().applicationState == .active else { return }
                         Task {
                             await tracker.end(at: Date(), save: false)
-                            if await tracker.start(at: begin), tracker.workoutID == nil {
-                                tracker.workoutID = active.id
-                                send(.tracking(workoutID: active.id))
-                            }
+                            // Claimed from the state by then: it may have been finished in the meantime.
+                            if await tracker.start(at: begin) { syncTracking() }
                         }
                     } else if wanted {
                         tracker.workoutID = active.id

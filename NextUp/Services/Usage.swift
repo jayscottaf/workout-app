@@ -5,7 +5,7 @@ import Foundation
 @MainActor
 enum Usage {
     /// From the TelemetryDeck dashboard. Not a secret. Empty sends nothing.
-    static let appID = ""
+    static let appID = "46B3F316-6302-4066-9B57-83230535408E"
 
     nonisolated static let enabledKey = "shareUsage"
     private static let userKey = "usageID"

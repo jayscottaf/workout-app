@@ -46,10 +46,10 @@ struct SummaryView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     CapsLabel(isFresh ? "Workout done" : "Workout", color: Theme.volt)
                     Text(workout.title)
-                        .scaledFont(38, weight: .heavy, design: .rounded)
+                        .scaledTitle(38)
                         .tracking(-0.8)
                         .minimumScaleFactor(0.7)
-                        .lineLimit(1)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
                         .accessibilityAddTraits(.isHeader)
                     Text(subtitle)
                         .scaledFont(15)
@@ -63,7 +63,9 @@ struct SummaryView: View {
                         .opacity(appeared || !isFresh ? 1 : 0)
                 }
 
-                HStack(spacing: 12) {
+                // At the largest text three across cut the numbers off, so they go one under another.
+                let stats = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+                stats {
                     stat(durationText, "time")
                     stat("\(workout.completedSets.count)", "sets")
                     stat(Int(Units.shown(workout.totalVolume)).formatted(), "\(Units.symbol) moved")
@@ -474,9 +476,11 @@ struct SummaryView: View {
     }
 
     private func stat(_ value: String, _ label: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+                                                        : AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+        return layout {
             Text(value)
-                .scaledFont(24, weight: .heavy, design: .rounded)
+                .scaledTitle(24)
                 .monospacedDigit()
                 .minimumScaleFactor(0.6)
                 .lineLimit(1)
@@ -493,7 +497,7 @@ struct SummaryView: View {
             HStack(spacing: 10) {
                 Image(systemName: "trophy.fill").scaledFont(22, weight: .bold)
                 Text("\(records.count) personal record\(records.count == 1 ? "" : "s")")
-                    .scaledFont(22, weight: .heavy, design: .rounded)
+                    .scaledTitle(22)
             }
             VStack(spacing: 8) {
                 ForEach(records) { set in

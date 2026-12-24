@@ -46,7 +46,7 @@ struct ProgressScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Progress")
-                    .scaledFont(34, weight: .heavy, design: .rounded)
+                    .scaledTitle(34)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.bottom, 2)
 
@@ -68,12 +68,14 @@ struct ProgressScreen: View {
                 calendarCard(finished: finished)
                 RecapCard(month: month)
                 if let weight = health.bodyWeight {
-                    HStack {
+                    let row = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                                                                 : AnyLayout(HStackLayout())
+                    row {
                         VStack(alignment: .leading, spacing: 2) {
                             CapsLabel("Body weight")
-                            Text(Fmt.lb(weight)).scaledFont(24, weight: .heavy, design: .rounded)
+                            Text(Fmt.lb(weight)).scaledTitle(24)
                         }
-                        Spacer()
+                        if !dynamicTypeSize.isAccessibilitySize { Spacer() }
                         Text("from Apple Health\(health.bodyWeightDate.map { " · \($0.shortDay)" } ?? "")")
                             .scaledFont(13)
                             .foregroundStyle(Theme.muted)
@@ -139,16 +141,21 @@ struct ProgressScreen: View {
             let series = assisted ? Stats.assistanceSeries(sessions, reps: reps) : Stats.strengthSeries(sessions)
             let points = series.enumerated().map { StrengthPoint(index: $0.offset, date: $0.element.date, value: $0.element.value) }
             VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .top) {
+                // At the largest text the exercise goes under the label, so neither splits.
+                let header = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                                                                : AnyLayout(HStackLayout(alignment: .top))
+                header {
                     CapsLabel(assisted ? "Help at \(reps) reps" : "Estimated strength")
-                    Spacer()
+                    if !dynamicTypeSize.isAccessibilitySize { Spacer() }
                     Menu {
                         ForEach(options) { option in
                             Button(option.label) { selectedKey = option.id }
                         }
                     } label: {
                         HStack(spacing: 4) {
-                            Text(chosen.label).lineLimit(3).multilineTextAlignment(.trailing)
+                            Text(chosen.label)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
+                                .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
                             Image(systemName: "chevron.down")
                         }
                         .scaledFont(13, weight: .bold)
@@ -158,11 +165,13 @@ struct ProgressScreen: View {
                     .menuOrder(.fixed)
                     .accessibilityLabel("Exercise shown: \(chosen.label). Change exercise")
                 }
-                .padding(.bottom, -18)
+                .padding(.bottom, dynamicTypeSize.isAccessibilitySize ? 0 : -18)
 
                 if let latest = points.last, let first = points.first {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text("\(Int(Units.shown(latest.value).rounded())) \(Units.symbol)").scaledFont(28, weight: .heavy, design: .rounded)
+                    let figures = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+                                                                     : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+                    figures {
+                        Text("\(Int(Units.shown(latest.value).rounded())) \(Units.symbol)").scaledTitle(28)
                         Text(changeText(first: first, latest: latest, count: points.count))
                             .scaledFont(14, weight: .bold)
                             .foregroundStyle((assisted ? latest.value <= first.value : latest.value >= first.value) ? Theme.volt : Theme.muted)
@@ -428,11 +437,15 @@ struct ProgressScreen: View {
         let symbols = weekdaySymbols(calendar)
 
         return VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            let header = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                                                            : AnyLayout(HStackLayout())
+            header {
                 CapsLabel(month.formatted(.dateTime.month(.wide).year()))
-                Spacer()
-                CircleIconButton(systemName: "chevron.left", label: "Previous month", fill: Theme.surface2) { shiftMonth(-1) }
-                CircleIconButton(systemName: "chevron.right", label: "Next month", fill: Theme.surface2) { shiftMonth(1) }
+                if !dynamicTypeSize.isAccessibilitySize { Spacer() }
+                HStack {
+                    CircleIconButton(systemName: "chevron.left", label: "Previous month", fill: Theme.surface2) { shiftMonth(-1) }
+                    CircleIconButton(systemName: "chevron.right", label: "Next month", fill: Theme.surface2) { shiftMonth(1) }
+                }
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 4) {
                 ForEach(Array(symbols.enumerated()), id: \.offset) { _, symbol in
@@ -449,10 +462,12 @@ struct ProgressScreen: View {
                     }
                 }
             }
-            HStack(spacing: 14) {
+            let key = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                                                         : AnyLayout(HStackLayout(spacing: 14))
+            key {
                 legend(Theme.volt, "Lifting")
                 legend(Theme.blue, "Cardio")
-                Spacer()
+                if !dynamicTypeSize.isAccessibilitySize { Spacer() }
                 Text("Tap a lifting day to open it")
             }
             .scaledFont(12)
@@ -481,6 +496,8 @@ struct ProgressScreen: View {
                 Text("\(number)")
                     .scaledFont(13, weight: .heavy)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
                     .foregroundStyle(Theme.onVolt)
                     .frame(maxWidth: .infinity, minHeight: 34)
                     .background(Theme.volt, in: Capsule())
@@ -503,6 +520,8 @@ struct ProgressScreen: View {
             Text("\(number)")
                 .scaledFont(13, weight: hasCardio ? .heavy : .semibold)
                 .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
                 .foregroundStyle(hasCardio ? Theme.blue : (isFuture ? Theme.faint : Theme.muted))
                 .frame(maxWidth: .infinity, minHeight: 34)
                 .background(hasCardio ? Theme.blueDim : Color.clear, in: Capsule())
@@ -538,6 +557,7 @@ struct ProgressScreen: View {
 /// The monthly recap, written as plain sentences.
 struct RecapCard: View {
     let month: Date
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject private var health: HealthService
     @Query(sort: \Workout.startedAt, order: .reverse) private var workouts: [Workout]
 
@@ -546,7 +566,9 @@ struct RecapCard: View {
         VStack(alignment: .leading, spacing: 10) {
             CapsLabel("\(recap.monthTitle) recap")
             if recap.workouts > 0 {
-                HStack(spacing: 18) {
+                let figures = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                                                                 : AnyLayout(HStackLayout(spacing: 18))
+                figures {
                     figure("\(recap.workouts)", "workouts")
                     figure("\(recap.sets)", "sets")
                     figure("\(recap.records)", "records")
@@ -565,7 +587,7 @@ struct RecapCard: View {
 
     private func figure(_ value: String, _ label: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(value).scaledFont(26, weight: .heavy, design: .rounded).monospacedDigit()
+            Text(value).scaledTitle(26).monospacedDigit()
             Text(label).scaledFont(12).foregroundStyle(Theme.muted)
         }
         .accessibilityElement(children: .combine)
@@ -586,7 +608,7 @@ struct RecapSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Monthly recap")
-                .scaledFont(28, weight: .heavy, design: .rounded)
+                .scaledTitle(28)
                 .accessibilityAddTraits(.isHeader)
             RecapCard(month: month)
             Spacer()

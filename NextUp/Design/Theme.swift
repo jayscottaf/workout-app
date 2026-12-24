@@ -86,8 +86,9 @@ extension View {
     }
 }
 
-/// Big filled capsule button (volt by default).
+/// Big filled capsule button (volt by default). At the accessibility text sizes it gets taller instead of cutting its words off.
 struct PrimaryButtonStyle: ButtonStyle {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     var fill: Color = Theme.volt
     var foreground: Color = Theme.onVolt
     var height: CGFloat = 56
@@ -97,8 +98,10 @@ struct PrimaryButtonStyle: ButtonStyle {
         configuration.label
             .scaledFont(18, weight: .heavy)
             .foregroundStyle(foreground)
+            .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
-            .frame(height: height)
+            .frame(height: dynamicTypeSize.isAccessibilitySize ? nil : height)
+            .frame(minHeight: height)
             .background(fill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
             .opacity(configuration.isPressed ? 0.75 : 1)
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
@@ -279,5 +282,32 @@ struct ScaledFont: ViewModifier {
 extension View {
     func scaledFont(_ size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> some View {
         modifier(ScaledFont(size: size, weight: weight, design: design))
+    }
+}
+
+/// A big title. At the accessibility text sizes it grows as much as Apple's own large titles do, not as much as
+/// body text, which is what split "Progress" in two. At every other size it is exactly `scaledFont`.
+struct ScaledTitle: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric private var bodySize: CGFloat
+    @ScaledMetric private var titleSize: CGFloat
+    private let base: CGFloat
+    private let weight: Font.Weight
+
+    init(size: CGFloat, weight: Font.Weight) {
+        _bodySize = ScaledMetric(wrappedValue: size, relativeTo: .body)
+        _titleSize = ScaledMetric(wrappedValue: size, relativeTo: .largeTitle)
+        base = size
+        self.weight = weight
+    }
+
+    func body(content: Content) -> some View {
+        content.font(.system(size: max(dynamicTypeSize.isAccessibilitySize ? titleSize : bodySize, base), weight: weight, design: .rounded))
+    }
+}
+
+extension View {
+    func scaledTitle(_ size: CGFloat, weight: Font.Weight = .heavy) -> some View {
+        modifier(ScaledTitle(size: size, weight: weight))
     }
 }

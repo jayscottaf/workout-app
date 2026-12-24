@@ -6,6 +6,7 @@ struct GymsView: View {
     /// Redraws every weight when pounds or kilograms is changed in Settings.
     @AppStorage(Units.key) private var weightUnit = WeightUnit.lb.rawValue
     @Environment(\.modelContext) private var context
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Query(sort: \Gym.createdAt) private var gyms: [Gym]
     @Query private var workouts: [Workout]
     @AppStorage("currentGymID") private var currentGymID = ""
@@ -32,7 +33,7 @@ struct GymsView: View {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
                     Text("Gyms")
-                        .scaledFont(34, weight: .heavy, design: .rounded)
+                        .scaledTitle(34)
                         .accessibilityAddTraits(.isHeader)
                     Spacer()
                     CircleIconButton(systemName: "plus", label: "Add a gym", fill: Theme.surface, foreground: Theme.volt) {
@@ -158,40 +159,46 @@ struct GymsView: View {
 
     private func gymCard(_ gym: Gym) -> some View {
         let isCurrent = gym.id == currentGym?.id
-        return HStack(spacing: 12) {
+        let large = dynamicTypeSize.isAccessibilitySize
+        // At the largest text the badge and menu go under the name, so no word splits.
+        let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
             VStack(alignment: .leading, spacing: 3) {
                 Text(gym.name).scaledFont(17, weight: .bold)
                 Text("\(isCurrent ? "You are training here" : "Not your current gym") · \(gym.items.count) pieces of equipment")
                     .scaledFont(13)
                     .foregroundStyle(Theme.muted)
             }
-            Spacer(minLength: 0)
-            if isCurrent {
-                Text("CURRENT")
-                    .scaledFont(12, weight: .heavy)
-                    .foregroundStyle(Theme.volt)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .background(Theme.voltDim, in: RoundedRectangle(cornerRadius: 8))
-            } else {
-                Button("Train here") { currentGymID = gym.id.uuidString }
-                    .buttonStyle(ChipButtonStyle(fill: Theme.volt, foreground: Theme.onVolt))
-            }
-            Menu {
-                Button("Rename") {
-                    nameDraft = gym.name
-                    renaming = true
+            if !large { Spacer(minLength: 0) }
+            HStack(spacing: 12) {
+                if isCurrent {
+                    Text("CURRENT")
+                        .scaledFont(12, weight: .heavy)
+                        .foregroundStyle(Theme.volt)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(Theme.voltDim, in: RoundedRectangle(cornerRadius: 8))
+                } else {
+                    Button("Train here") { currentGymID = gym.id.uuidString }
+                        .buttonStyle(ChipButtonStyle(fill: Theme.volt, foreground: Theme.onVolt))
                 }
-                if gyms.count > 1 {
-                    Button("Delete gym", role: .destructive) { confirmDelete = true }
+                if large { Spacer(minLength: 0) }
+                Menu {
+                    Button("Rename") {
+                        nameDraft = gym.name
+                        renaming = true
+                    }
+                    if gyms.count > 1 {
+                        Button("Delete gym", role: .destructive) { confirmDelete = true }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .scaledFont(16, weight: .heavy)
+                        .foregroundStyle(Theme.muted)
+                        .frame(width: 44, height: 44)
                 }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .scaledFont(16, weight: .heavy)
-                    .foregroundStyle(Theme.muted)
-                    .frame(width: 44, height: 44)
+                .accessibilityLabel("More options for \(gym.name)")
             }
-            .accessibilityLabel("More options for \(gym.name)")
         }
         .card()
     }
@@ -203,6 +210,8 @@ struct GymsView: View {
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                     if index > 0 { Rectangle().fill(Theme.line).frame(height: 1).padding(.leading, 16) }
                     Button { editing = item } label: {
+                        let count = counts[item.id] ?? 0
+                        let sessions = Text("\(count) session\(count == 1 ? "" : "s")").scaledFont(13).foregroundStyle(Theme.muted)
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.name).scaledFont(16, weight: .semibold)
@@ -214,14 +223,10 @@ struct GymsView: View {
                                 Text("\(item.type?.loading ?? "Equipment") · \(Fmt.lb(item.increment)) steps\(item.stackOffset > 0 ? " from \(Fmt.weight(item.stackOffset))" : "")")
                                     .scaledFont(13)
                                     .foregroundStyle(Theme.muted)
+                                if count > 0, dynamicTypeSize.isAccessibilitySize { sessions }
                             }
                             Spacer(minLength: 8)
-                            let count = counts[item.id] ?? 0
-                            if count > 0 {
-                                Text("\(count) session\(count == 1 ? "" : "s")")
-                                    .scaledFont(13)
-                                    .foregroundStyle(Theme.muted)
-                            }
+                            if count > 0, !dynamicTypeSize.isAccessibilitySize { sessions }
                             Image(systemName: "chevron.right")
                                 .scaledFont(12, weight: .heavy)
                                 .foregroundStyle(Theme.faint)

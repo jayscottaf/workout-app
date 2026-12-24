@@ -217,75 +217,28 @@ struct LoggingView: View {
                     .buttonStyle(ChipButtonStyle())
                     .accessibilityIdentifier("finishWorkout")
                 Spacer()
-                VStack(spacing: 1) {
-                    Text(workout.title).scaledFont(15, weight: .bold)
-                    TimelineView(.periodic(from: .now, by: 1)) { timeline in
-                        Text("\(elapsed(at: timeline.date)) · \(position + 1) of \(max(entries.count, 1))")
-                            .scaledFont(13)
-                            .monospacedDigit()
-                            .foregroundStyle(Theme.muted)
+                if dynamicTypeSize.isAccessibilitySize {
+                    ViewThatFits(in: .horizontal) {
+                        clock(entries: entries, position: position)
+                        clock()
                     }
-                    // Tap the gym to find equipment without leaving the workout.
-                    if let gym {
-                        Button { showEquipment = true } label: {
-                            HStack(spacing: 3) {
-                                Image(systemName: "mappin.circle.fill")
-                                Text(gym.name).lineLimit(1)
-                                Image(systemName: "chevron.down").scaledFont(9, weight: .heavy)
-                            }
-                            .scaledFont(13, weight: .semibold)
-                            .foregroundStyle(Theme.volt)
-                            .frame(minHeight: 24)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("At \(gym.name). Find equipment")
-                        .accessibilityIdentifier("gymButton")
+                } else {
+                    VStack(spacing: 1) {
+                        Text(workout.title).scaledFont(15, weight: .bold)
+                        clock(entries: entries, position: position)
+                        gymButton
                     }
                 }
                 Spacer()
-                Menu {
-                    Button { showAdd = true } label: { Label("Add an exercise", systemImage: "plus") }
-                    if entries.indices.contains(position) {
-                        let current = entries[position]
-                        if current.supersetID != nil {
-                            Button { Store.endSuperset(current, in: workout, context: context) } label: {
-                                Label("Stop the superset", systemImage: "link.badge.plus")
-                            }
-                        } else {
-                            let others = entries.filter { $0.id != current.id && !$0.isDone }
-                            if !current.isDone, !others.isEmpty {
-                                Menu {
-                                    ForEach(others) { other in
-                                        Button(other.name) { Store.superset(current, with: other, in: workout, context: context) }
-                                    }
-                                } label: {
-                                    Label("Superset \(current.name) with…", systemImage: "link")
-                                }
-                            }
-                        }
-                    }
-                    if entries.indices.contains(position) {
-                        let current = entries[position]
-                        Button(role: .destructive) { requestRemove(current) } label: {
-                            Label("Remove \(current.name) from this workout", systemImage: "trash")
-                        }
-                        .accessibilityIdentifier("removeExercise")
-                    }
-                    if gym != nil {
-                        Button { showEquipment = true } label: {
-                            Label("Equipment at \(gym?.name ?? "this gym")", systemImage: "dumbbell")
-                        }
-                    }
-                } label: {
-                    Image(systemName: "plus")
-                        .scaledFont(16, weight: .heavy)
-                        .foregroundStyle(Theme.volt)
-                        .frame(width: 44, height: 44)
-                        .background(Theme.surface, in: Circle())
+                addMenu(entries: entries, position: position)
+            }
+            // The largest text leaves no room between the buttons, so the names get lines of their own.
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(workout.title).scaledFont(15, weight: .bold).lineLimit(1).minimumScaleFactor(0.6)
+                    gymButton
                 }
-                .accessibilityLabel("Add or remove an exercise, make a superset or change gym equipment")
-                .accessibilityIdentifier("addMenu")
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 4) {
                 ForEach(Array(entries.enumerated()), id: \.element.id) { offset, entry in
@@ -303,6 +256,82 @@ struct LoggingView: View {
         }
         .padding(.horizontal, 20)
         .padding(.top, 8)
+    }
+
+    /// "0:42 · 1 of 6", or only the time when there is no room for the rest.
+    private func clock(entries: [ExerciseEntry] = [], position: Int = 0) -> some View {
+        TimelineView(.periodic(from: .now, by: 1)) { timeline in
+            Text(elapsed(at: timeline.date) + (entries.isEmpty ? "" : " · \(position + 1) of \(entries.count)"))
+                .scaledFont(13)
+                .monospacedDigit()
+                .foregroundStyle(Theme.muted)
+        }
+    }
+
+    @ViewBuilder
+    private var gymButton: some View {
+        // Tap the gym to find equipment without leaving the workout.
+        if let gym {
+            Button { showEquipment = true } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "mappin.circle.fill")
+                    Text(gym.name).lineLimit(1)
+                    Image(systemName: "chevron.down").scaledFont(9, weight: .heavy)
+                }
+                .scaledFont(13, weight: .semibold)
+                .foregroundStyle(Theme.volt)
+                .frame(minHeight: 24)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("At \(gym.name). Find equipment")
+            .accessibilityIdentifier("gymButton")
+        }
+    }
+
+    private func addMenu(entries: [ExerciseEntry], position: Int) -> some View {
+        Menu {
+            Button { showAdd = true } label: { Label("Add an exercise", systemImage: "plus") }
+            if entries.indices.contains(position) {
+                let current = entries[position]
+                if current.supersetID != nil {
+                    Button { Store.endSuperset(current, in: workout, context: context) } label: {
+                        Label("Stop the superset", systemImage: "link.badge.plus")
+                    }
+                } else {
+                    let others = entries.filter { $0.id != current.id && !$0.isDone }
+                    if !current.isDone, !others.isEmpty {
+                        Menu {
+                            ForEach(others) { other in
+                                Button(other.name) { Store.superset(current, with: other, in: workout, context: context) }
+                            }
+                        } label: {
+                            Label("Superset \(current.name) with…", systemImage: "link")
+                        }
+                    }
+                }
+            }
+            if entries.indices.contains(position) {
+                let current = entries[position]
+                Button(role: .destructive) { requestRemove(current) } label: {
+                    Label("Remove \(current.name) from this workout", systemImage: "trash")
+                }
+                .accessibilityIdentifier("removeExercise")
+            }
+            if gym != nil {
+                Button { showEquipment = true } label: {
+                    Label("Equipment at \(gym?.name ?? "this gym")", systemImage: "dumbbell")
+                }
+            }
+        } label: {
+            Image(systemName: "plus")
+                .scaledFont(16, weight: .heavy)
+                .foregroundStyle(Theme.volt)
+                .frame(width: 44, height: 44)
+                .background(Theme.surface, in: Circle())
+        }
+        .accessibilityLabel("Add or remove an exercise, make a superset or change gym equipment")
+        .accessibilityIdentifier("addMenu")
     }
 
     private func elapsed(at date: Date) -> String {
@@ -764,37 +793,45 @@ struct LoggingView: View {
                     .scaledFont(13, weight: .bold)
                     .foregroundStyle(Theme.muted)
                     .frame(width: 22, alignment: .leading)
-                Text(setText(set))
-                    .scaledFont(20, weight: .bold, design: .rounded)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                Spacer(minLength: 0)
-                if let effort = set.effort {
-                    Text(effort.title.uppercased())
-                        .scaledFont(10, weight: .heavy)
-                        .foregroundStyle(effort == .easy ? Theme.volt : Theme.amber)
+                // At the largest text the badges go under the set, so its weight and reps are never cut off.
+                let row = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                                                             : AnyLayout(HStackLayout(spacing: 14))
+                row {
+                    Text(setText(set))
+                        .scaledFont(20, weight: .bold, design: .rounded)
+                        .monospacedDigit()
                         .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                    if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                    if let effort = set.effort {
+                        Text(effort.title.uppercased())
+                            .scaledFont(10, weight: .heavy)
+                            .foregroundStyle(effort == .easy ? Theme.volt : Theme.amber)
+                            .lineLimit(1)
+                    }
+                    if set.prKindRaw != nil {
+                        Text("RECORD")
+                            .scaledFont(11, weight: .heavy)
+                            .fixedSize()
+                            .foregroundStyle(Theme.onVolt)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Theme.volt, in: RoundedRectangle(cornerRadius: 6))
+                    } else if let delta = deltaText(set) {
+                        Text(delta)
+                            .scaledFont(13, weight: .bold)
+                            .foregroundStyle(Theme.volt)
+                    }
                 }
-                if set.prKindRaw != nil {
-                    Text("RECORD")
-                        .scaledFont(11, weight: .heavy)
-                        .fixedSize()
-                        .foregroundStyle(Theme.onVolt)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Theme.volt, in: RoundedRectangle(cornerRadius: 6))
-                } else if let delta = deltaText(set) {
-                    Text(delta)
-                        .scaledFont(13, weight: .bold)
-                        .foregroundStyle(Theme.volt)
-                }
+                if dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
                 Image(systemName: "checkmark")
                     .scaledFont(16, weight: .heavy)
                     .foregroundStyle(Theme.volt)
             }
             .padding(.horizontal, 16)
-            .frame(height: 56)
+            .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 6 : 0)
+            .frame(height: dynamicTypeSize.isAccessibilitySize ? nil : 56)
+            .frame(minHeight: 56)
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -848,22 +885,30 @@ struct LoggingView: View {
             Text("\(set.index + 1)")
                 .scaledFont(13, weight: .bold)
                 .frame(width: 22, alignment: .leading)
-            Text(setText(set))
-                .scaledFont(20, weight: .bold, design: .rounded)
-                .monospacedDigit()
-            Spacer(minLength: 8)
-            // What this same set was last time, so you know what to beat before you get to it.
-            if let last = lastTimeText(set) {
-                ViewThatFits(in: .horizontal) {
-                    Text("Last \(last)")
-                    Text(last)
+            // At the largest text last time goes under the set, so neither is cut off.
+            let row = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                                                         : AnyLayout(HStackLayout(spacing: 14))
+            row {
+                Text(setText(set))
+                    .scaledFont(20, weight: .bold, design: .rounded)
+                    .monospacedDigit()
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 1 : nil)
+                    .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 0.5 : 1)
+                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 8) }
+                // What this same set was last time, so you know what to beat before you get to it.
+                if let last = lastTimeText(set) {
+                    ViewThatFits(in: .horizontal) {
+                        Text("Last \(last)")
+                        Text(last)
+                    }
+                    .scaledFont(13, weight: .semibold)
+                    .lineLimit(1)
+                } else {
+                    Text("up next")
+                        .scaledFont(13)
                 }
-                .scaledFont(13, weight: .semibold)
-                .lineLimit(1)
-            } else {
-                Text("up next")
-                    .scaledFont(13)
             }
+            if dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
         }
         .foregroundStyle(Theme.muted)
         .padding(.horizontal, 16)
@@ -978,13 +1023,18 @@ struct LoggingView: View {
                     }
                 } label: {
                     HStack(spacing: 8) {
-                        CapsLabel("Warm-up first")
-                        if !open {
-                            Text("\(sets.count) \(sets.count == 1 ? "set" : "sets") · \(range)")
-                                .scaledFont(13, weight: .semibold)
-                                .monospacedDigit()
-                                .foregroundStyle(Theme.text)
-                                .lineLimit(1)
+                        let title = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                                                                       : AnyLayout(HStackLayout(spacing: 8))
+                        title {
+                            CapsLabel("Warm-up first")
+                            if !open {
+                                Text("\(sets.count) \(sets.count == 1 ? "set" : "sets") · \(range)")
+                                    .scaledFont(13, weight: .semibold)
+                                    .monospacedDigit()
+                                    .foregroundStyle(Theme.text)
+                                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                                    .multilineTextAlignment(.leading)
+                            }
                         }
                         Spacer(minLength: 0)
                         if open {

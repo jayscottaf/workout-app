@@ -8,6 +8,7 @@ struct TodayView: View {
     let onStart: (Workout) -> Void
 
     @Environment(\.modelContext) private var context
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject private var health: HealthService
     @Query(sort: \Workout.startedAt, order: .reverse) private var workouts: [Workout]
     @Query(sort: \Gym.createdAt) private var gyms: [Gym]
@@ -120,47 +121,59 @@ struct TodayView: View {
     // MARK: header
 
     private func header(gym: Gym?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            titleRow(gym: gym)
+            // The largest text leaves no room beside the title for the gym's name.
+            if dynamicTypeSize.isAccessibilitySize { gymMenu(gym) }
+        }
+    }
+
+    private func gymMenu(_ gym: Gym?) -> some View {
+        Menu {
+            ForEach(gyms) { item in
+                Button {
+                    currentGymID = item.id.uuidString
+                } label: {
+                    if item.id == gym?.id {
+                        Label(item.name, systemImage: "checkmark")
+                    } else {
+                        Text(item.name)
+                    }
+                }
+            }
+            if let gym {
+                Divider()
+                Button { equipmentGym = gym } label: {
+                    Label("Equipment at \(gym.name)", systemImage: "checklist")
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "mappin.circle.fill").foregroundStyle(Theme.volt)
+                Text(gym?.name ?? "No gym")
+                    .scaledFont(14, weight: .semibold)
+                    .lineLimit(1)
+                Image(systemName: "chevron.down").scaledFont(10, weight: .heavy).foregroundStyle(Theme.muted)
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .background(Theme.surface, in: Capsule())
+        }
+        .accessibilityLabel("Current gym: \(gym?.name ?? "none"). Change gym")
+    }
+
+    private func titleRow(gym: Gym?) -> some View {
         HStack(alignment: .bottom) {
             VStack(alignment: .leading, spacing: 2) {
                 CapsLabel(Date().longDay)
                 Text("Today")
-                    .scaledFont(34, weight: .heavy, design: .rounded)
+                    .scaledTitle(34)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .accessibilityAddTraits(.isHeader)
             }
             Spacer()
-            Menu {
-                ForEach(gyms) { item in
-                    Button {
-                        currentGymID = item.id.uuidString
-                    } label: {
-                        if item.id == gym?.id {
-                            Label(item.name, systemImage: "checkmark")
-                        } else {
-                            Text(item.name)
-                        }
-                    }
-                }
-                if let gym {
-                    Divider()
-                    Button { equipmentGym = gym } label: {
-                        Label("Equipment at \(gym.name)", systemImage: "checklist")
-                    }
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "mappin.circle.fill").foregroundStyle(Theme.volt)
-                    Text(gym?.name ?? "No gym")
-                        .scaledFont(14, weight: .semibold)
-                        .lineLimit(1)
-                    Image(systemName: "chevron.down").scaledFont(10, weight: .heavy).foregroundStyle(Theme.muted)
-                }
-                .padding(.horizontal, 14)
-                .frame(height: 44)
-                .background(Theme.surface, in: Capsule())
-            }
-            .accessibilityLabel("Current gym: \(gym?.name ?? "none"). Change gym")
+            if !dynamicTypeSize.isAccessibilitySize { gymMenu(gym) }
             CircleIconButton(systemName: "gearshape.fill", label: "Settings", fill: Theme.surface, foreground: Theme.muted) {
                 showSettings = true
             }
@@ -172,9 +185,12 @@ struct TodayView: View {
     private func hero(day: DayType, plan: [PlannedExercise], history: History, gym: Gym?,
                       overrides: [String: ClosedRange<Int>]) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
+            // At the largest text these go one under another, so no word splits.
+            let heading = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                                                             : AnyLayout(HStackLayout())
+            heading {
                 CapsLabel("Next up · day \(day.number) of \(routine.days.count)", color: Theme.onVolt)
-                Spacer()
+                if !dynamicTypeSize.isAccessibilitySize { Spacer() }
                 Menu {
                     ForEach(DayType.allCases, id: \.self) { option in
                         Button(option.title) { dayOverride = option }
@@ -194,10 +210,10 @@ struct TodayView: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(day.title)
-                    .scaledFont(36, weight: .heavy, design: .rounded)
+                    .scaledTitle(36)
                     .tracking(-0.8)
                     .minimumScaleFactor(0.7)
-                    .lineLimit(1)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
                 Text("\(plan.count) exercises · about \(Planner.estimateMinutes(plan)) min · \(lastDone(day))")
                     .scaledFont(15, weight: .medium)
                     .foregroundStyle(Theme.onVoltSoft)
@@ -249,7 +265,8 @@ struct TodayView: View {
                 .frame(minHeight: 36)
                 .padding(.top, 2)
             }
-            HStack(spacing: 8) {
+            let buttons = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+            buttons {
                 Button("Start workout") {
                     start(day: day, quick: false, history: history, gym: gym, overrides: overrides)
                 }
@@ -265,7 +282,9 @@ struct TodayView: View {
                         .scaledFont(15, weight: .bold)
                         .foregroundStyle(Theme.onVolt)
                         .padding(.horizontal, 18)
-                        .frame(height: 52)
+                        .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil)
+                        .frame(height: dynamicTypeSize.isAccessibilitySize ? nil : 52)
+                        .frame(minHeight: 52)
                         .overlay(Capsule().strokeBorder(Theme.onVolt, lineWidth: 2))
                 }
                 .buttonStyle(.plain)
@@ -282,9 +301,9 @@ struct TodayView: View {
         VStack(alignment: .leading, spacing: 14) {
             CapsLabel("Workout in progress", color: Theme.onVolt)
             Text(active.title)
-                .scaledFont(36, weight: .heavy, design: .rounded)
+                .scaledTitle(36)
                 .minimumScaleFactor(0.7)
-                .lineLimit(1)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
             Text("\(active.completedSets.count) sets logged so far")
                 .scaledFont(15, weight: .medium)
                 .foregroundStyle(Theme.onVoltSoft)

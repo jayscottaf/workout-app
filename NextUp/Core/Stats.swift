@@ -26,7 +26,10 @@ enum Stats {
 
     /// Is this set a personal record compared with everything logged before it on the same equipment?
     /// The very first session never counts (there is nothing to beat yet).
-    static func detectPR(weight: Double, reps: Int, prior: [SetRecord], assisted: Bool = false, timed: Bool = false) -> PRKind? {
+    /// Weighted exercises: the heaviest weight yet, more reps at that heaviest weight, or the best estimated strength.
+    /// A light set with a lot of reps is not a record.
+    static func detectPR(weight: Double, reps: Int, prior: [SetRecord], assisted: Bool = false, timed: Bool = false,
+                         bodyweight: Bool = false) -> PRKind? {
         guard !prior.isEmpty, reps > 0 else { return nil }
         if timed {
             return reps > (prior.map(\.reps).max() ?? 0) ? .hold : nil
@@ -40,11 +43,40 @@ enum Stats {
         }
         let maxWeight = prior.map(\.weight).max() ?? 0
         if weight > 0, weight > maxWeight { return .weight }
-        let bestRepsAtThisWeightOrMore = prior.filter { $0.weight >= weight }.map(\.reps).max() ?? 0
-        if reps > bestRepsAtThisWeightOrMore { return .reps }
-        let bestStrength = prior.map { e1RM(weight: $0.weight, reps: $0.reps) }.max() ?? 0
+        if bodyweight || weight >= maxWeight {
+            let bestRepsAtThisWeightOrMore = prior.filter { $0.weight >= weight }.map(\.reps).max() ?? 0
+            if reps > bestRepsAtThisWeightOrMore { return .reps }
+        }
+        // The estimate is only fair up to 12 reps. An earlier longer set still counts for its first 12.
+        guard bodyweight || reps <= strengthReps else { return nil }
+        let bestStrength = prior.map { e1RM(weight: $0.weight, reps: bodyweight ? $0.reps : min($0.reps, strengthReps)) }.max() ?? 0
         if weight > 0, e1RM(weight: weight, reps: reps) > bestStrength + 0.01 { return .strength }
         return nil
+    }
+
+    /// Sets longer than this say little about strength.
+    static let strengthReps = 12
+
+    /// The records in one exercise of one workout, one value per set: at most one, on its best set.
+    /// `past` is everything logged before this workout. A later record takes the badge,
+    /// unless it was on an easier weight than the one that has it.
+    static func entryKinds(_ sets: [SetRecord], past: [SetRecord], assisted: Bool = false, timed: Bool = false,
+                           bodyweight: Bool = false) -> [PRKind?] {
+        var kinds = [PRKind?](repeating: nil, count: sets.count)
+        guard !past.isEmpty else { return kinds }
+        var held: Int?
+        for (i, set) in sets.enumerated() {
+            guard let kind = detectPR(weight: set.weight, reps: set.reps, prior: past + sets[..<i],
+                                      assisted: assisted, timed: timed, bodyweight: bodyweight) else { continue }
+            if let best = held {
+                let easier = assisted ? set.weight > sets[best].weight : set.weight < sets[best].weight
+                if easier, !timed, kinds[best] != .strength { continue }
+                kinds[best] = nil
+            }
+            kinds[i] = kind
+            held = i
+        }
+        return kinds
     }
 
     /// One exercise inside one workout, for `recordKinds`.
@@ -53,25 +85,20 @@ enum Stats {
         var sets: [SetRecord]
         var assisted = false
         var timed = false
+        var bodyweight = false
     }
 
     /// Work out again which sets were personal records, after a past workout was edited.
     /// `workouts` is oldest first. The result has the same shape: one value per set.
-    /// Each set is compared with every earlier workout plus the earlier sets of its own exercise.
+    /// Each set is compared with every earlier workout plus the earlier sets of its own exercise (see `entryKinds`).
     static func recordKinds(_ workouts: [[RecordInput]]) -> [[[PRKind?]]] {
         var past: [String: [SetRecord]] = [:]
         var result: [[[PRKind?]]] = []
         for workout in workouts {
             var kinds: [[PRKind?]] = []
             for entry in workout {
-                let before = past[entry.historyKey] ?? []
-                var earlier: [SetRecord] = []
-                var entryKinds: [PRKind?] = []
-                for set in entry.sets {
-                    entryKinds.append(before.isEmpty ? nil : detectPR(weight: set.weight, reps: set.reps, prior: before + earlier, assisted: entry.assisted, timed: entry.timed))
-                    earlier.append(set)
-                }
-                kinds.append(entryKinds)
+                kinds.append(entryKinds(entry.sets, past: past[entry.historyKey] ?? [], assisted: entry.assisted,
+                                        timed: entry.timed, bodyweight: entry.bodyweight))
             }
             for entry in workout { past[entry.historyKey, default: []] += entry.sets }
             result.append(kinds)

@@ -52,6 +52,7 @@ struct NextUpApp: App {
         _ = RoutineStore.shared
         // Exercises and machines you made yourself join the built-in lists.
         Store.loadCustom(ModelContext(container))
+        if !demo && Self.databaseProblem == nil { Store.applyRecordRule(context: container.mainContext) }
         let health = HealthService(container: container, available: Self.databaseProblem == nil)
         _health = StateObject(wrappedValue: health)
         // Apple Watch: also runs when the Watch wakes the app in the background.

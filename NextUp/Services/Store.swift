@@ -392,17 +392,26 @@ enum Store {
     @discardableResult
     static func complete(_ set: SetEntry, in entry: ExerciseEntry, history: History, context: ModelContext,
                          at date: Date = Date()) -> PRKind? {
-        let earlierToday = entry.completedSets.filter { $0.id != set.id }.map { SetRecord(weight: $0.weight, reps: $0.reps) }
-        let past = history.allSets(for: entry.historyKey)
-        // Only compare against earlier sessions plus today's earlier sets, and only once there is a past to beat.
-        let kind = past.isEmpty ? nil : Stats.detectPR(weight: set.weight, reps: set.reps, prior: past + earlierToday,
-            assisted: entry.exercise?.isAssisted == true, timed: entry.isTimed)
+        let previous = entry.completedSets.last { $0.index < set.index }?.weight
         set.completedAt = date
-        set.prKindRaw = kind?.rawValue
-        let later = entry.sortedSets.filter { $0.completedAt == nil && $0.index > set.index }
+        // Only compare against earlier sessions plus today's earlier sets, and only once there is a past to beat.
+        // One badge per exercise: a better set takes it from an earlier one.
+        let done = entry.completedSets
+        let kinds = Stats.entryKinds(done.map { SetRecord(weight: $0.weight, reps: $0.reps) },
+                                     past: history.allSets(for: entry.historyKey),
+                                     assisted: entry.exercise?.isAssisted == true, timed: entry.isTimed,
+                                     bodyweight: entry.isBodyweight)
+        var kind: PRKind?
+        for (item, found) in zip(done, kinds) {
+            if item.prKindRaw != found?.rawValue { item.prKindRaw = found?.rawValue }
+            if item.id == set.id { kind = found }
+        }
         // Carry manual adjustments only. A top set earns an optional step, never a forced increase.
-        if set.weight != set.targetWeight {
-            for next in later where next.weight == next.targetWeight { next.weight = set.weight }
+        for next in entry.sortedSets where next.completedAt == nil && next.index > set.index {
+            if let weight = Progression.weightToCarry(logged: set.weight, planned: set.targetWeight, previous: previous,
+                                                      next: next.weight, nextPlanned: next.targetWeight) {
+                next.weight = weight
+            }
         }
         if let id = entry.equipmentID {
             UserDefaults.standard.removeObject(forKey: "assumed." + id.uuidString)
@@ -436,6 +445,10 @@ enum Store {
 
     static func reopen(_ set: SetEntry, context: ModelContext) {
         set.entry?.workout?.confirmedSkips.remove(set.id)
+        // Later sets that only copied this weight go back to the plan, then follow whatever you log instead.
+        for next in set.entry?.sortedSets ?? [] where next.completedAt == nil && next.index > set.index && next.weight == set.weight {
+            next.weight = next.targetWeight
+        }
         set.completedAt = nil
         set.prKindRaw = nil
         context.saveOrReport()
@@ -498,7 +511,8 @@ enum Store {
             list.map { entry in
                 Stats.RecordInput(historyKey: entry.historyKey,
                                   sets: entry.completedSets.map { SetRecord(weight: $0.weight, reps: $0.reps) },
-                                  assisted: entry.exercise?.isAssisted == true, timed: entry.isTimed)
+                                  assisted: entry.exercise?.isAssisted == true, timed: entry.isTimed,
+                                  bodyweight: entry.isBodyweight)
             }
         })
         for (w, list) in entries.enumerated() {
@@ -510,6 +524,16 @@ enum Store {
             }
         }
         if save { context.saveOrReport() }
+    }
+
+    /// Workouts logged before the stricter record rule keep their old badges until this runs, once.
+    static func applyRecordRule(context: ModelContext, defaults: UserDefaults = .standard) {
+        let key = "recordRule", current = 2
+        guard defaults.integer(forKey: key) < current,
+              let count = try? context.fetchCount(FetchDescriptor<Workout>(predicate: #Predicate { $0.endedAt != nil })),
+              count > 0 else { return }
+        recountRecords(context: context)
+        if !context.hasChanges { defaults.set(current, forKey: key) }
     }
 
     // MARK: plain-language summary

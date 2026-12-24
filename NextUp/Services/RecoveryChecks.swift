@@ -49,6 +49,21 @@ struct RecoveryChecks: View {
         let planned = later.weight
         Store.complete(first, in: entry, history: History([]), context: context)
         try check(later.weight == planned)
+        // Sets still to come follow the last weight logged, also after a set is corrected.
+        let second = entry.sortedSets[1], third = entry.sortedSets[2]
+        Store.reopen(first, context: context)
+        first.weight = planned + 15
+        Store.complete(first, in: entry, history: History([]), context: context)
+        try check(second.weight == planned + 15 && third.weight == planned + 15)
+        second.weight = planned + 30
+        Store.complete(second, in: entry, history: History([]), context: context)
+        try check(third.weight == planned + 30)
+        Store.reopen(second, context: context)
+        Store.reopen(first, context: context)
+        first.weight = planned
+        second.weight = planned
+        Store.complete(first, in: entry, history: History([]), context: context)
+        try check(second.weight == planned && third.weight == planned)
         try check(Store.finish(workout, context: context))
         let log = WatchLog(workoutID: workout.id, setID: later.id, weight: 70, reps: 9,
                            at: Date().addingTimeInterval(-10))

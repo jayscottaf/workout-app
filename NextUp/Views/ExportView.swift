@@ -290,6 +290,8 @@ private struct ImportPreview: View {
                         Button("Restore training data") {
                             do {
                                 try copy.restore(into: context)
+                                // A backup from an older version carries badges from its record rule.
+                                Store.recountRecords(context: context)
                                 done("Restored \(copy.workouts.count) workouts and \(copy.setCount) sets. Merged \(copy.cardio?.count ?? 0) cardio sessions.")
                             } catch { problem = error.localizedDescription }
                         }.disabled(!existing.isEmpty)

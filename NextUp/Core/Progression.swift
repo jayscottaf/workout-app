@@ -6,7 +6,10 @@ import Foundation
 //  - Hit the top of the range on every set  -> next time go up one real step on that equipment.
 //  - Otherwise                              -> same weight, aim for one more rep per set.
 //  - Two sessions in a row with no progress -> hold; if reps fell below the range, back off ~10%.
-//  - Two weeks or more away                 -> start ~10% lighter.
+//  - Different weights per set, some at the top -> only those sets go up; the rest are judged by themselves.
+//  - Two to four weeks away                 -> ~10% lighter, except sets that reached the top of the range
+//                                              or where one step would be a big cut: those keep their weight.
+//  - More than four weeks away              -> start ~10% lighter.
 
 struct SetTarget: Equatable {
     var weight: Double
@@ -33,6 +36,7 @@ struct SetTarget: Equatable {
         if weight > lastWeight { return "Up from \(last) · aim for \(reps) or more" }
         if weight < lastWeight { return "Lighter than \(last) · aim for \(reps)" }
         if reps > lastReps { return "Last time \(last) · beat it with \(reps)" }
+        if reps < lastReps { return "Last time \(last) · aim for \(reps)" }
         return "Last time \(last) · match it"
     }
 }
@@ -51,6 +55,10 @@ struct Suggestion {
 struct ProgressionConfig {
     var layoffDays = 14
     var layoffFactor = 0.9
+    /// Up to this many days away, a set can keep its weight (see `layoffMaxCut`).
+    var shortLayoffDays = 28
+    /// A bigger cut than this is too much after a short break: 20 to 15 lb dumbbells is 25%.
+    var layoffMaxCut = 0.15
     var backOffFactor = 0.9
 }
 
@@ -121,11 +129,26 @@ enum Progression {
         // Layoff: ease back in.
         if days >= config.layoffDays {
             let targets = last.sets.map { set -> SetTarget in
-                let weight = weightless ? set.weight : easier(set.weight, factor: config.layoffFactor)
-                return SetTarget(weight: weight, reps: clamp(set.reps, low, high), lastWeight: set.weight, lastReps: set.reps)
+                var weight = weightless ? set.weight : easier(set.weight, factor: config.layoffFactor)
+                var reps = clamp(set.reps, low, high)
+                if !weightless, days <= config.shortLayoffDays, set.weight > 0, set.effort != .failed {
+                    if set.reps >= high {
+                        weight = set.weight
+                    } else if !assisted, set.reps >= low, (set.weight - weight) / set.weight > config.layoffMaxCut {
+                        // The next weight down is a big drop: keep the weight and ease the reps instead.
+                        weight = set.weight
+                        reps = low
+                    }
+                }
+                return SetTarget(weight: weight, reps: reps, lastWeight: set.weight, lastReps: set.reps)
             }
+            let kept = targets.filter { $0.weight == $0.lastWeight }.count
             let text = weightless
                 ? "It has been \(days) days. Ease back in: match what you did last time."
+                : kept == targets.count
+                ? "It has been \(days) days, so today keeps last time's \(assisted ? "assistance" : "weights") with no extra \(unit) to chase."
+                : kept > 0
+                ? "It has been \(days) days, so some sets start \(assisted ? "with more help" : "lighter") today. Sets that were strong last time, or where one step is a big change, stay the same."
                 : assisted
                 ? "It has been \(days) days, so today starts with a little more help, \(Fmt.lb(targets.map(\.weight).max() ?? 0)). You will be back quickly."
                 : "It has been \(days) days, so today starts about 10% lighter at \(Fmt.lb(targets.map(\.weight).max() ?? 0)). You will be back up quickly."
@@ -170,6 +193,31 @@ enum Progression {
                 ? "You hit \(high) reps on every set last time and marked them all easy, so today jumps two steps to \(Fmt.lb(newTop))."
                 : "You hit \(high) reps on every set last time, so today moves up to \(Fmt.lb(newTop))."
             return Suggestion(kind: .increase, targets: targets, explanation: why + " Aim for \(low) or more.")
+        }
+
+        // A different weight on each set (say 20, 25, 30): one that reached the top goes up without waiting for the others.
+        let topped = last.sets.filter { $0.reps >= high && $0.effort != .failed && $0.weight > 0 }
+        if !topped.isEmpty, Set(last.sets.map(\.weight)).count > 1 {
+            let struggling = missStreak(sessions, low: low) >= 2
+            let targets = last.sets.enumerated().map { index, set -> SetTarget in
+                var weight = set.weight
+                var reps = clamp(set.reps + step, low, high)
+                if set.effort == .failed {
+                    reps = clamp(set.reps, low, high)
+                } else if set.reps >= high, set.weight > 0 {
+                    weight = harder(set.weight, steps: set.effort == .easy ? 2 : 1)
+                    reps = low
+                } else if struggling, set.reps < low, sessions[1].sets.indices.contains(index),
+                          sessions[1].sets[index].weight == set.weight, sessions[1].sets[index].reps < low {
+                    // This same set fell short twice in a row: rebuild it by itself.
+                    weight = easier(set.weight, factor: config.backOffFactor)
+                    reps = clamp(set.reps + 2, low, high)
+                }
+                return SetTarget(weight: weight, reps: reps, lastWeight: set.weight, lastReps: set.reps)
+            }
+            let which = topped.count == 1 ? "The set at \(Fmt.lb(topped[0].weight))" : "\(topped.count) sets"
+            return Suggestion(kind: .increase, targets: targets,
+                              explanation: "Your sets use different weights, so each one is judged by itself. \(which) reached \(high) \(unit) last time and \(topped.count == 1 ? "moves" : "move") \(assisted ? "to less help" : "up"). The rest wait until they get there too.")
         }
 
         // Two misses in a row: hold, or back off if reps fell under the range.
@@ -223,6 +271,16 @@ enum Progression {
     }
 
     // MARK: helpers
+
+    /// Weight for a set still to come after another set is logged, or nil to leave it alone.
+    /// A set you have not touched follows the last weight you logged: straight from the plan when you logged
+    /// something other than planned, and again when it only holds the weight of the set before (`previous`).
+    static func weightToCarry(logged: Double, planned: Double, previous: Double?,
+                              next: Double, nextPlanned: Double) -> Double? {
+        let untouched = next == nextPlanned
+        let follows = untouched ? logged != planned : next == previous
+        return follows && next != logged ? logged : nil
+    }
 
     /// The nearest real weight: a multiple of `increment`, or on a stack that starts at `start`, `start` plus a multiple.
     /// Weight for the sets still to come after one is logged mid-workout, or nil to leave them alone.

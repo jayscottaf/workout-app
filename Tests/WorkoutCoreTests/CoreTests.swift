@@ -321,7 +321,7 @@ final class StatsTests: XCTestCase {
         let prior = [SetRecord(weight: 100, reps: 10), SetRecord(weight: 110, reps: 6)]
         XCTAssertNil(Stats.detectPR(weight: 100, reps: 10, prior: []), "first session is never a record")
         XCTAssertEqual(Stats.detectPR(weight: 115, reps: 3, prior: prior), .weight)
-        XCTAssertEqual(Stats.detectPR(weight: 100, reps: 11, prior: prior), .reps)
+        XCTAssertEqual(Stats.detectPR(weight: 100, reps: 11, prior: prior), .strength)
         XCTAssertEqual(Stats.detectPR(weight: 110, reps: 7, prior: prior), .reps)
         XCTAssertNil(Stats.detectPR(weight: 100, reps: 10, prior: prior))
         XCTAssertNil(Stats.detectPR(weight: 90, reps: 10, prior: prior))

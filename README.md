@@ -78,16 +78,22 @@ Each exercise has a rep range, for example 8 to 12.
 - **Normal day:** same weight as last time, aim for one more rep on each set.
 - **Top of the range on every set:** next time the weight goes up by one real step on that equipment
   (each piece of equipment has its own step size, set under Gyms).
+- **A different weight on each set:** each set is judged by itself, so one that reaches the top goes up without
+  waiting for the others.
 - **One session without progress:** nothing changes, try again.
 - **Two in a row without progress:** hold the weight and match last time. If reps fell below the bottom of the
   range, drop about 10% and rebuild.
-- **Two weeks or more away:** start about 10% lighter.
+- **Two to four weeks away:** start about 10% lighter, but keep the weight on sets that reached the top of the
+  range, or where one step would be a cut of more than 15% (small dumbbells).
+- **More than four weeks away:** start about 10% lighter.
+- **During the workout:** log a different weight than planned and the sets still to come follow the last one you logged.
 - **How it felt (optional):** every set marked easy at the top of the range jumps two steps; any set marked
   failed holds the weight until every set is clean.
 - **First time on a machine:** a light starting guess; whatever you log becomes the baseline.
 
-A set is a personal record when it is the heaviest weight, the most reps at that weight, or the best estimated
-strength so far on that same equipment. The first session never counts, because there is nothing to beat yet.
+A set is a personal record when it is the heaviest weight, the most reps at that heaviest weight, or the best estimated
+strength (sets of up to 12 reps) so far on that same equipment. Each exercise gets at most one a workout, on its best
+set. Body weight moves, holds and assisted machines keep their own rules. The first session never counts, because there is nothing to beat yet.
 
 ## Layout
 

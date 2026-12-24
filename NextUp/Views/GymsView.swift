@@ -146,6 +146,7 @@ struct GymsView: View {
                 if isCurrent {
                     Text("CURRENT")
                         .scaledFont(12, weight: .heavy)
+                        .fixedSize()
                         .foregroundStyle(Theme.volt)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 5)

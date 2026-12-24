@@ -17,6 +17,11 @@ private struct LiftOption: Identifiable, Hashable {
 
 /// Records, estimated strength chart, weekly volume per muscle group, calendar and monthly recap.
 struct ProgressScreen: View {
+    /// Changes when custom exercises arrive from iCloud, so their names are drawn again.
+    private let catalogVersion: Int
+
+    init(catalogVersion: Int) { self.catalogVersion = catalogVersion }
+
     /// Redraws every weight when pounds or kilograms is changed in Settings.
     @AppStorage(Units.key) private var weightUnit = WeightUnit.lb.rawValue
     /// Column widths for the weekly sets, growing with the text so names and numbers stay on one line.

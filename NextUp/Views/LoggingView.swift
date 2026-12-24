@@ -1223,12 +1223,12 @@ struct LoggingView: View {
         unlogged = was
     }
 
-    /// Undo: the set is logged again at its first time, and the sets after it get their weights back.
     /// A swap, here or on the Watch, deletes the sets not logged yet, so an un-checked one can be gone.
     private func isInWorkout(_ setID: UUID) -> Bool {
         workout.allEntries.contains { $0.allSets.contains { $0.id == setID } }
     }
 
+    /// Undo: the set is logged again at its first time, and the sets after it get their weights back.
     private func putBack(_ item: UnloggedSet, history: History) {
         unlogged = nil
         guard isInWorkout(item.setID) else { return }

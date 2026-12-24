@@ -198,20 +198,21 @@ enum Store {
 
     /// Pounds or kilograms. Saved weights stay as they are; every weight step moves to the new
     /// unit's grid (5 lb becomes 2.5 kg and back) so suggestions land on weights you can load.
-    static func switchUnit(to unit: WeightUnit, context: ModelContext) {
+    static func switchUnit(to unit: WeightUnit, strayOnly: Bool = false, context: ModelContext) {
         let old = Units.current
         guard old != unit else { return }
+        let convert = strayOnly ? Units.convertStrayStep : Units.convertStep
         for equipment in (try? context.fetch(FetchDescriptor<Equipment>())) ?? [] {
-            equipment.increment = Units.convertStep(equipment.increment, from: old, to: unit)
-            if let start = equipment.stackStart { equipment.stackStart = Units.convertStep(start, from: old, to: unit) }
+            equipment.increment = convert(equipment.increment, old, unit)
+            if let start = equipment.stackStart { equipment.stackStart = convert(start, old, unit) }
         }
         for machine in (try? context.fetch(FetchDescriptor<CustomEquipment>())) ?? [] {
-            machine.increment = Units.convertStep(machine.increment, from: old, to: unit)
+            machine.increment = convert(machine.increment, old, unit)
         }
         let open = (try? context.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.endedAt == nil }))) ?? []
         for entry in open.flatMap(\.allEntries) {
-            entry.increment = Units.convertStep(entry.increment, from: old, to: unit)
-            if let start = entry.stackStart { entry.stackStart = Units.convertStep(start, from: old, to: unit) }
+            entry.increment = convert(entry.increment, old, unit)
+            if let start = entry.stackStart { entry.stackStart = convert(start, old, unit) }
         }
         Units.current = unit
         context.saveOrReport()
@@ -641,7 +642,10 @@ enum Store {
     static func convertStarterGym(from old: WeightUnit, to unit: WeightUnit, context: ModelContext) {
         guard let id = UserDefaults.standard.string(forKey: starterGymKey).flatMap(UUID.init(uuidString:)),
               let starter = (try? context.fetch(FetchDescriptor<Gym>()))?.first(where: { $0.id == id }) else { return }
-        for item in starter.allEquipment { item.increment = Units.convertStep(item.increment, from: old, to: unit) }
+        for item in starter.allEquipment {
+            item.increment = Units.convertStep(item.increment, from: old, to: unit)
+            if let start = item.stackStart { item.stackStart = Units.convertStep(start, from: old, to: unit) }
+        }
         context.saveOrReport()
     }
 

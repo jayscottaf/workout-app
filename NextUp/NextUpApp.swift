@@ -135,10 +135,10 @@ struct RootView: View {
             TodayView(onStart: { session = $0 })
                 .tabItem { Label("Today", systemImage: "dumbbell.fill") }
                 .tag(0)
-            ProgressScreen()
+            ProgressScreen(catalogVersion: catalogVersion)
                 .tabItem { Label("Progress", systemImage: "chart.line.uptrend.xyaxis") }
                 .tag(1)
-            GymsView()
+            GymsView(catalogVersion: catalogVersion)
                 .tabItem { Label("Gyms", systemImage: "mappin.and.ellipse") }
                 .tag(2)
         }

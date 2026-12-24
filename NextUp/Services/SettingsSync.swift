@@ -51,6 +51,8 @@ enum SettingsSync {
         let saved = defaults.data(forKey: replacedKey).flatMap { try? JSONDecoder().decode(TrainingSettings.self, from: $0) }
         forgetReplaced()
         guard let saved else { return }
+        // The other iPhone may have moved the gyms' weight steps to its unit already.
+        if saved.unit != Units.current { Store.switchUnit(to: saved.unit, strayOnly: true, context: context) }
         apply(saved, over: local)
         run(context)
     }
@@ -78,9 +80,17 @@ enum SettingsSync {
         let base = agreed?.row == shared.id ? agreed?.settings : nil
         let result = TrainingSettings.merged(base: base, local: mine, shared: theirs)
         if base == nil, mine != result {
-            if defaults.bool(forKey: establishedKey) {
-                // In use before settings synced: ask, rather than quietly replacing its setup.
-                if let data = try? JSONEncoder().encode(mine) { defaults.set(data, forKey: replacedKey) }
+            // A phone set up a moment ago has shared its own row only just now, if at all. One that did so
+            // over a day ago (iCloud was off until now, say) has a setup of its own.
+            let own = agreed.map { agreed in
+                rows.first { $0.id == agreed.row }.map { $0.createdAt < Date().addingTimeInterval(-86_400) } ?? true
+            } ?? false
+            if defaults.bool(forKey: establishedKey) || own {
+                // In use before these arrived: ask, rather than quietly replacing its setup.
+                // If an earlier question is still open, that copy is the one that is this iPhone's own.
+                if defaults.data(forKey: replacedKey) == nil, let data = try? JSONEncoder().encode(mine) {
+                    defaults.set(data, forKey: replacedKey)
+                }
             } else if mine.unit != result.unit {
                 // The gym this new iPhone made for itself is still in the other unit's steps.
                 Store.convertStarterGym(from: mine.unit, to: result.unit, context: context)

@@ -3,6 +3,11 @@ import SwiftData
 
 /// Each gym with its own equipment. Machines keep separate history per gym; free weights share one.
 struct GymsView: View {
+    /// Changes when custom exercises arrive from iCloud, so their names are drawn again.
+    private let catalogVersion: Int
+
+    init(catalogVersion: Int) { self.catalogVersion = catalogVersion }
+
     /// Redraws every weight when pounds or kilograms is changed in Settings.
     @AppStorage(Units.key) private var weightUnit = WeightUnit.lb.rawValue
     @Environment(\.modelContext) private var context

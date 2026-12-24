@@ -264,6 +264,8 @@ struct LoggingView: View {
             Text(elapsed(at: timeline.date) + (entries.isEmpty ? "" : " · \(position + 1) of \(entries.count)"))
                 .scaledFont(13)
                 .monospacedDigit()
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 1 : nil)
+                .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 0.6 : 1)
                 .foregroundStyle(Theme.muted)
         }
     }
@@ -275,7 +277,7 @@ struct LoggingView: View {
             Button { showEquipment = true } label: {
                 HStack(spacing: 3) {
                     Image(systemName: "mappin.circle.fill")
-                    Text(gym.name).lineLimit(1)
+                    Text(gym.name).lineLimit(1).minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 0.6 : 1)
                     Image(systemName: "chevron.down").scaledFont(9, weight: .heavy)
                 }
                 .scaledFont(13, weight: .semibold)
@@ -346,7 +348,7 @@ struct LoggingView: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(entry.name)
-                    .scaledFont(dynamicTypeSize.isAccessibilitySize ? 24 : 30, weight: .heavy, design: .rounded)
+                    .scaledTitle(30)
                     // With larger text, two lines at most: shrink rather than split "Dumbbell" in half.
                     // At the normal size it wraps as it always did.
                     .lineLimit(dynamicTypeSize > .large ? 2 : nil)
@@ -381,7 +383,7 @@ struct LoggingView: View {
                     Label("Superset with \(partner.name) · alternate sets", systemImage: "link")
                         .scaledFont(13, weight: .semibold)
                         .foregroundStyle(Theme.volt)
-                        .lineLimit(1)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                         .accessibilityIdentifier("supersetLabel")
                 }
             }
@@ -454,7 +456,7 @@ struct LoggingView: View {
                 if let next = entries.indices.first(where: { !entries[$0].isDone }) {
                     Button("Next: \(entries[next].name)") { index = next }
                         .buttonStyle(PrimaryButtonStyle())
-                        .lineLimit(1)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
                         .minimumScaleFactor(0.6)
                         .accessibilityIdentifier("nextExercise")
                 } else {
@@ -580,7 +582,7 @@ struct LoggingView: View {
                         .scaledFont(14)
                         .foregroundStyle(Theme.text)
                         .multilineTextAlignment(.leading)
-                        .lineLimit(open ? nil : 1)
+                        .lineLimit(open || dynamicTypeSize.isAccessibilitySize ? nil : 1)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.down")
@@ -800,7 +802,7 @@ struct LoggingView: View {
                     Text(setText(set))
                         .scaledFont(20, weight: .bold, design: .rounded)
                         .monospacedDigit()
-                        .lineLimit(1)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? largeTextLines(set) : 1)
                         .minimumScaleFactor(0.5)
                     if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
                     if let effort = set.effort {
@@ -880,6 +882,12 @@ struct LoggingView: View {
         return set.weight > 0 ? "\(Fmt.lb(set.weight)) · \(set.reps) sec" : "\(set.reps) sec"
     }
 
+    /// Lines a set gets at the largest text. "135 lb × 8" shrinks onto one; "Body weight × 15" and "100 lb help × 8"
+    /// need two, or the reps would be cut off.
+    private func largeTextLines(_ set: SetEntry) -> Int {
+        set.weight > 0 && !set.isTimed && set.entry?.exercise?.isAssisted != true ? 1 : 2
+    }
+
     private func pendingRow(_ set: SetEntry, entry: ExerciseEntry) -> some View {
         HStack(spacing: 14) {
             Text("\(set.index + 1)")
@@ -892,7 +900,7 @@ struct LoggingView: View {
                 Text(setText(set))
                     .scaledFont(20, weight: .bold, design: .rounded)
                     .monospacedDigit()
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 1 : nil)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? largeTextLines(set) : nil)
                     .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 0.5 : 1)
                 if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 8) }
                 // What this same set was last time, so you know what to beat before you get to it.
@@ -1055,7 +1063,9 @@ struct LoggingView: View {
                 .accessibilityIdentifier("warmUpToggle")
                 if open {
                 ForEach(Array(sets.enumerated()), id: \.offset) { _, set in
-                    HStack(spacing: 10) {
+                    let row = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                                                                 : AnyLayout(HStackLayout(spacing: 10))
+                    row {
                         Text("\(Fmt.lb(set.weight)) × \(set.reps)")
                             .scaledFont(15, weight: .bold)
                             .monospacedDigit()
@@ -1063,10 +1073,10 @@ struct LoggingView: View {
                             Text(plates)
                                 .scaledFont(13)
                                 .foregroundStyle(Theme.muted)
-                                .lineLimit(1)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                                 .minimumScaleFactor(0.8)
                         }
-                        Spacer(minLength: 0)
+                        if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
                     }
                     .accessibilityElement(children: .combine)
                 }

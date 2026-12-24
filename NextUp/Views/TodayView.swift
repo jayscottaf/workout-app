@@ -210,7 +210,8 @@ struct TodayView: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(day.title)
-                    .scaledTitle(36)
+                    // A little smaller at the largest text, so "Shoulders" fits on a line.
+                    .scaledTitle(dynamicTypeSize.isAccessibilitySize ? 30 : 36)
                     .tracking(-0.8)
                     .minimumScaleFactor(0.7)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
@@ -301,7 +302,7 @@ struct TodayView: View {
         VStack(alignment: .leading, spacing: 14) {
             CapsLabel("Workout in progress", color: Theme.onVolt)
             Text(active.title)
-                .scaledTitle(36)
+                .scaledTitle(dynamicTypeSize.isAccessibilitySize ? 30 : 36)
                 .minimumScaleFactor(0.7)
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
             Text("\(active.completedSets.count) sets logged so far")

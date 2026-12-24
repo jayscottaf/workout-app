@@ -285,6 +285,26 @@ extension View {
     }
 }
 
+extension String {
+    /// The same words with "20 lb × 8" and "12 reps" held together, so a line never breaks between a number and its unit.
+    /// Only for showing: saved, spoken and shared text keeps its ordinary spaces.
+    var keepingAmountsTogether: String {
+        replacingOccurrences(of: #"(\d) (lb|kg|reps|sec|help)\b"#, with: "$1\u{00A0}$2", options: .regularExpression)
+            .replacingOccurrences(of: " × ", with: "\u{00A0}×\u{00A0}")
+    }
+}
+
+/// Text with weights and reps in it. VoiceOver reads the plain words.
+struct AmountText: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text.keepingAmountsTogether).accessibilityLabel(text)
+    }
+}
+
 /// A big title. At the accessibility text sizes it grows as much as Apple's own large titles do, not as much as
 /// body text, which is what split "Progress" in two. At every other size it is exactly `scaledFont`.
 struct ScaledTitle: ViewModifier {

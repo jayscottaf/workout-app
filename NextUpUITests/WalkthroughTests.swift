@@ -540,8 +540,8 @@ final class WalkthroughTests: XCTestCase {
         }
     }
 
-    /// The iPhone's very largest text: titles stay on one line instead of splitting ("Progre/ss"),
-    /// and a finished set still shows its weight and reps next to its RECORD badge.
+    /// The iPhone's very largest text: titles stay on one line instead of splitting ("Progre/ss").
+    /// The workout and summary are saved as screenshots to look at; nothing here checks their words.
     @MainActor
     func testLargestText() {
         let app = XCUIApplication()
@@ -574,6 +574,9 @@ final class WalkthroughTests: XCTestCase {
         shot("64-largest-summary")
         app.swipeUp()
         shot("65-largest-summary-lower")
+        let muscles = app.descendants(matching: .any)["musclesWorked"].firstMatch
+        for _ in 0..<6 where !muscles.isHittable { app.swipeUp(velocity: .slow) }
+        shot("66-largest-muscles")
     }
 
     /// The library: open a muscle group, then search.

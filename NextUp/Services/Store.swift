@@ -467,8 +467,9 @@ enum Store {
     }
 
     /// Put a finished workout back in progress. Finishing again saves it (and replaces its Health entry).
-    static func reopen(_ workout: Workout, context: ModelContext) {
+    @MainActor static func reopen(_ workout: Workout, context: ModelContext) {
         workout.confirmedSkips = Set(workout.allEntries.flatMap(\.allSets).filter { $0.completedAt == nil }.map(\.id))
+        WatchLink.shared.willReopen(workout)
         workout.endedAt = nil
         context.saveOrReport()
     }

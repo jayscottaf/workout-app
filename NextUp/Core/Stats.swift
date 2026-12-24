@@ -16,6 +16,23 @@ enum PRKind: String, Codable {
     }
 }
 
+/// Which dates to write under a chart.
+enum ChartLabels {
+    /// Up to `most` of `positions` (ascending), evenly spread and at least `minimumGap` apart.
+    /// Keeps the first and the last when two or more fit; when only one fits, the last.
+    static func spread(_ positions: [Int], minimumGap: Double, most: Int = 4) -> [Int] {
+        guard let last = positions.last else { return [] }
+        var count = min(most, positions.count)
+        while count > 1 {
+            let step = Double(positions.count - 1) / Double(count - 1)
+            let picked = (0..<count).map { positions[Int((Double($0) * step).rounded())] }
+            if zip(picked, picked.dropFirst()).allSatisfy({ Double($1 - $0) >= minimumGap }) { return picked }
+            count -= 1
+        }
+        return [last]
+    }
+}
+
 enum Stats {
 
     /// Estimated one-rep max (Epley formula): the most you could likely lift once.

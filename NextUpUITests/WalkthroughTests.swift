@@ -514,6 +514,28 @@ final class WalkthroughTests: XCTestCase {
         }
     }
 
+    /// The strength chart's dates at larger text, on a lift with sessions close together. The rule is unit tested; this is to look at.
+    @MainActor
+    func testChartDatesAtLargerText() {
+        for (label, size) in [("xxl", "UICTContentSizeCategoryXXL"), ("large-text", "UICTContentSizeCategoryAccessibilityL")] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-demoData", "-UIPreferredContentSizeCategoryName", size]
+            app.launch()
+            XCTAssertTrue(app.tabBars.buttons["Progress"].waitForExistence(timeout: 30))
+            app.tabBars.buttons["Progress"].tap()
+            let picker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Exercise shown: '")).firstMatch
+            XCTAssertTrue(picker.waitForExistence(timeout: 10))
+            shot("57-\(label)-chart-latest")
+            picker.tap()
+            let pulldown = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Lat pulldown'")).firstMatch
+            XCTAssertTrue(pulldown.waitForExistence(timeout: 5))
+            pulldown.tap()
+            XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Exercise shown: Lat pulldown'")).firstMatch.waitForExistence(timeout: 5))
+            shot("58-\(label)-chart-pulldown")
+            app.terminate()
+        }
+    }
+
     /// The library: open a muscle group, then search.
     @MainActor
     func testExerciseLibrary() {

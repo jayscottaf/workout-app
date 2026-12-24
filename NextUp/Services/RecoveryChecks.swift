@@ -150,7 +150,11 @@ struct RecoveryChecks: View {
             try check(try CardioJournal.load(from: url).entries.isEmpty)
         }
         try check(try context.fetchCount(FetchDescriptor<CardioRecord>()) == 1)
+        // A second row for the same exercise, as two iPhones can make before they sync, must not block backups.
+        context.insert(ExercisePrefs(exerciseID: press.id, repLow: 6, repHigh: 9))
+        try context.save()
         let backup = try WorkoutBackup(context: context)
+        try check(backup.prefs.count == 1 && backup.prefs[0].low == 6 && backup.prefs[0].rest == 105 && backup.prefs[0].note == "Elbows in")
         let copy = try JSONDecoder().decode(WorkoutBackup.self, from: JSONEncoder().encode(backup))
         try check(copy.cardio == [ride])
         var old = copy

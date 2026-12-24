@@ -63,10 +63,6 @@ struct RoutineEditor: View {
                     }
                     .accessibilityIdentifier("preset-\(preset.id)")
                 }
-                if let earlier = routine.earlierDays {
-                    Button("Bring back this iPhone's earlier days") { routine.restoreEarlier(earlier) }
-                        .accessibilityIdentifier("earlierDays")
-                }
             } header: {
                 Text("Ready-made routines")
             } footer: {

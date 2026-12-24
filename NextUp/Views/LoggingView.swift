@@ -24,6 +24,8 @@ private struct RecordBanner: Equatable {
 /// A done set you just tapped open again, as it was, so one tap can put it back.
 private struct UnloggedSet: Equatable {
     let id = UUID()
+    let setID: UUID
+    let number: Int
     let set: SetEntry
     let entry: ExerciseEntry
     let weight: Double
@@ -112,7 +114,7 @@ struct LoggingView: View {
         .screen()
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
-                if let unlogged { undoBar(unlogged, history: history) }
+                if let unlogged, isInWorkout(unlogged.setID) { undoBar(unlogged, history: history) }
                 if rest.isRunning {
                     // The exercises this rest follows; for a rest started on the Watch, the one on screen.
                     let resting = entries.filter { rest.exerciseIDs.contains($0.exerciseID) }
@@ -224,6 +226,7 @@ struct LoggingView: View {
     }
 
     private func switchExercise(_ entry: ExerciseEntry, to exercise: ExerciseDef, remember: Bool, history: History) {
+        unlogged = nil
         let target = entry.order + (entry.completedSets.isEmpty ? 0 : 1)
         Store.swap(entry, to: exercise, in: workout, gym: gym, history: history,
                    overrides: Store.rangeOverrides(prefs), context: context, remember: remember)
@@ -558,6 +561,7 @@ struct LoggingView: View {
                         let key = HistoryKey.make(exerciseID: exercise.id, equipment: machine.info)
                         let last = history.sessions(for: key).first?.sets.first
                         Button {
+                            unlogged = nil
                             machine.confirmed = true
                             UserDefaults.standard.set(machine.id.uuidString, forKey: machine.preferenceKey)
                             Store.swap(entry, to: exercise, in: workout, gym: gym, history: history,
@@ -915,13 +919,13 @@ struct LoggingView: View {
     /// "Set 2 is no longer logged · Undo", for a few seconds.
     private func undoBar(_ item: UnloggedSet, history: History) -> some View {
         HStack(spacing: 12) {
-            Text("Set \(item.set.index + 1) is no longer logged")
+            Text("Set \(item.number) is no longer logged")
                 .scaledFont(15, weight: .semibold)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Button("Undo") { putBack(item, history: history) }
                 .buttonStyle(SmallChipStyle(fill: Theme.line, foreground: Theme.volt))
-                .accessibilityLabel("Log set \(item.set.index + 1) again as it was")
+                .accessibilityLabel("Log set \(item.number) again as it was")
                 .accessibilityIdentifier("undoUnlog")
         }
         .padding(.horizontal, 16)
@@ -1198,15 +1202,21 @@ struct LoggingView: View {
     /// Open a done set again to change it, keeping what it was for Undo.
     private func reopen(_ set: SetEntry, entry: ExerciseEntry) {
         guard let date = set.completedAt else { return }
-        let was = UnloggedSet(set: set, entry: entry, weight: set.weight, reps: set.reps, date: date,
+        let was = UnloggedSet(setID: set.id, number: set.index + 1, set: set, entry: entry, weight: set.weight, reps: set.reps, date: date,
                               later: entry.sortedSets.filter { $0.completedAt == nil && $0.index > set.index }.map { (set: $0, weight: $0.weight) })
         Store.reopen(set, context: context)
         unlogged = was
     }
 
     /// Undo: the set is logged again at its first time, and the sets after it get their weights back.
+    /// A swap, here or on the Watch, deletes the sets not logged yet, so an un-checked one can be gone.
+    private func isInWorkout(_ setID: UUID) -> Bool {
+        workout.allEntries.contains { $0.allSets.contains { $0.id == setID } }
+    }
+
     private func putBack(_ item: UnloggedSet, history: History) {
         unlogged = nil
+        guard isInWorkout(item.setID) else { return }
         // Already logged again, here or on the Watch.
         guard item.set.completedAt == nil else { return }
         item.set.weight = item.weight

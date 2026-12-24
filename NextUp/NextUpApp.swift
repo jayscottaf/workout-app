@@ -39,7 +39,10 @@ struct NextUpApp: App {
         }
         if Self.databaseProblem == nil {
             let skipSamples = demo && ProcessInfo.processInfo.arguments.contains("-setupPreview")
+            if !demo { SettingsSync.noteFirstLaunch(container.mainContext) }
             Store.seedIfNeeded(container.mainContext, demo: demo && !skipSamples)
+            // Only here, before any screen can be showing that gym.
+            if !demo { Store.removeExtraStarterGym(container.mainContext) }
         }
         if !demo && UserDefaults.standard.string(forKey: "lifterSex") != nil {
             UserDefaults.standard.set(StartingLoad.current.rawValue, forKey: StartingLoad.key)
@@ -104,10 +107,12 @@ struct RootView: View {
     @Query(sort: \Workout.startedAt, order: .reverse) private var workouts: [Workout]
     @Query private var cardioRows: [CardioRecord]
     // These can arrive from iCloud at any time.
-    @Query private var gyms: [Gym]
     @Query private var customExercises: [CustomExercise]
     @Query private var customMachines: [CustomEquipment]
     @Query private var savedSettings: [SavedSettings]
+    /// Read by the body, so the screens draw again once new custom exercises are in the catalog.
+    @State private var catalogVersion = 0
+    @AppStorage(SettingsSync.replacedKey) private var replacedSettings: Data?
     @Environment(\.modelContext) private var context
     @State private var session: Workout?
     @State private var didResume = false
@@ -125,6 +130,7 @@ struct RootView: View {
     }
 
     var body: some View {
+        let _ = catalogVersion
         TabView(selection: $tab) {
             TodayView(onStart: { session = $0 })
                 .tabItem { Label("Today", systemImage: "dumbbell.fill") }
@@ -157,10 +163,19 @@ struct RootView: View {
             if let id, session?.id == id { session = nil }
         }
         .onChange(of: watchSignature, initial: true) { _, _ in WatchLink.shared.push() }
-        .onChange(of: customSignature) { _, _ in Store.loadCustom(context) }
-        .onChange(of: gyms.count, initial: true) { _, _ in Store.removeExtraStarterGym(context) }
+        .onChange(of: customSignature) { _, _ in
+            Store.loadCustom(context)
+            catalogVersion += 1
+        }
         .onChange(of: savedSettings.map(\.updatedAt), initial: true) { _, _ in SettingsSync.run(context) }
         .onReceive(SettingsSync.localChanges) { _ in SettingsSync.run(context) }
+        .alert("Use your other iPhone's settings?", isPresented: Binding(
+            get: { replacedSettings != nil && session == nil }, set: { _ in })) {
+            Button("Use them here too") { SettingsSync.forgetReplaced() }
+            Button("Keep this iPhone's") { SettingsSync.bringBackReplaced(context) }
+        } message: {
+            Text("Your iPhones now share one routine and training settings. They were different on this one. Your choice applies to both.")
+        }
         // A workout started or finished, or new cardio from Apple Health: work out the coach nudges again.
         .onChange(of: coachSignature) { _, _ in refreshCoach() }
         .onChange(of: cardioRows.compactMap(\.item), initial: true) { _, rows in

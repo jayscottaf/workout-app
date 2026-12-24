@@ -16,6 +16,10 @@ enum SettingsSync {
     private static var defaults: UserDefaults { .standard }
     private static let demo = ProcessInfo.processInfo.arguments.contains("-demoData")
 
+    /// This iPhone's own settings, kept while you choose between them and the ones that arrived.
+    static let replacedKey = "settingsReplaced"
+    private static let establishedKey = "settingsEstablished"
+
     /// True while a day of the routine is being edited.
     static var paused = false
 
@@ -32,6 +36,23 @@ enum SettingsSync {
                          unit: Units.current,
                          firstWeights: StartingLoad.current,
                          keptPairs: defaults.string(forKey: "keptPairs") ?? "")
+    }
+
+    /// Whether this iPhone was already in use when it first got settings sync. Run at launch, before anything can arrive.
+    static func noteFirstLaunch(_ context: ModelContext) {
+        guard defaults.object(forKey: establishedKey) == nil else { return }
+        let workouts = (try? context.fetchCount(FetchDescriptor<Workout>())) ?? 0
+        defaults.set(workouts > 0, forKey: establishedKey)
+    }
+
+    static func forgetReplaced() { defaults.removeObject(forKey: replacedKey) }
+
+    static func bringBackReplaced(_ context: ModelContext) {
+        let saved = defaults.data(forKey: replacedKey).flatMap { try? JSONDecoder().decode(TrainingSettings.self, from: $0) }
+        forgetReplaced()
+        guard let saved else { return }
+        apply(saved, over: local)
+        run(context)
     }
 
     static func run(_ context: ModelContext) {
@@ -56,7 +77,15 @@ enum SettingsSync {
         let agreed = defaults.data(forKey: agreedKey).flatMap { try? JSONDecoder().decode(Agreed.self, from: $0) }
         let base = agreed?.row == shared.id ? agreed?.settings : nil
         let result = TrainingSettings.merged(base: base, local: mine, shared: theirs)
-        if base == nil, mine.days != result.days { RoutineStore.shared.keepEarlier(mine.days) }
+        if base == nil, mine != result {
+            if defaults.bool(forKey: establishedKey) {
+                // In use before settings synced: ask, rather than quietly replacing its setup.
+                if let data = try? JSONEncoder().encode(mine) { defaults.set(data, forKey: replacedKey) }
+            } else if mine.unit != result.unit {
+                // The gym this new iPhone made for itself is still in the other unit's steps.
+                Store.convertStarterGym(from: mine.unit, to: result.unit, context: context)
+            }
+        }
         if result != mine { apply(result, over: mine) }
         // Set up on another iPhone already: no need for the first-run questions here.
         if base == nil { defaults.set(true, forKey: WelcomeView.seenKey) }

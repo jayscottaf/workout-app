@@ -89,8 +89,11 @@ struct WorkoutBackup: Codable {
             Move(id: $0.id, name: $0.name, muscle: $0.muscleRaw, equipment: $0.equipmentID,
                  low: $0.repLow, high: $0.repHigh, compound: $0.compound, retired: $0.retired, created: $0.createdAt)
         }
-        prefs = try context.fetch(FetchDescriptor<ExercisePrefs>()).map {
-            Preference(id: $0.exerciseID, low: $0.repLow, high: $0.repHigh, rest: $0.restSeconds, note: $0.note)
+        // Two iPhones can each have made a row for one exercise before they synced: keep one, with what either had.
+        prefs = try Dictionary(grouping: context.fetch(FetchDescriptor<ExercisePrefs>()), by: \.exerciseID).map { id, rows in
+            let range = rows.first { $0.repLow >= 1 && $0.repHigh > $0.repLow }
+            return Preference(id: id, low: range?.repLow ?? 0, high: range?.repHigh ?? 0,
+                              rest: rows.first { $0.restSeconds > 0 }?.restSeconds ?? 0, note: Store.note(for: id, in: rows))
         }
         gyms = try context.fetch(FetchDescriptor<Gym>(sortBy: [SortDescriptor(\.createdAt)])).map { gym in
             Place(id: gym.id, name: gym.name, created: gym.createdAt, stations: gym.allEquipment.map {

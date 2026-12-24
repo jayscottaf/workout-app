@@ -217,10 +217,16 @@ struct GymsView: View {
     /// Worth listing: you have logged on it, saved something about it, or added it yourself.
     /// The rest of a gym's equipment is only assumed, so it stays out of the way under Edit equipment.
     private func isKnown(_ item: Equipment, in gym: Gym, counts: [UUID: Int]) -> Bool {
-        (counts[item.id] ?? 0) > 0 || !item.notes.isEmpty || item.stackStart != nil || item.barWeight != nil
+        (counts[item.id] ?? 0) > 0 || !item.notes.isEmpty || isAdjusted(item) || item.stackStart != nil || item.barWeight != nil
             || item.typeID.hasPrefix(CustomEquipment.prefix)
             // A second one of the same machine is always added by hand.
             || gym.items.filter { $0.typeID == item.typeID }.count > 1
+    }
+
+    /// Renamed, or with weight steps of its own.
+    private func isAdjusted(_ item: Equipment) -> Bool {
+        guard let type = item.type else { return true }
+        return item.name != type.name || abs(item.increment - type.step) > 0.01
     }
 
     /// How many finished sessions used each piece of equipment.

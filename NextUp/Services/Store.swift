@@ -638,6 +638,13 @@ enum Store {
 
     static let starterGymKey = "starterGymID"
 
+    static func convertStarterGym(from old: WeightUnit, to unit: WeightUnit, context: ModelContext) {
+        guard let id = UserDefaults.standard.string(forKey: starterGymKey).flatMap(UUID.init(uuidString:)),
+              let starter = (try? context.fetch(FetchDescriptor<Gym>()))?.first(where: { $0.id == id }) else { return }
+        for item in starter.allEquipment { item.increment = Units.convertStep(item.increment, from: old, to: unit) }
+        context.saveOrReport()
+    }
+
     /// A new iPhone makes its own "My gym" before iCloud has brought yours. Once an older gym is here,
     /// that untouched starter gym goes. Anything you did with it (a workout, a setting, a new name) keeps it.
     static func removeExtraStarterGym(_ context: ModelContext, defaults: UserDefaults = .standard) {

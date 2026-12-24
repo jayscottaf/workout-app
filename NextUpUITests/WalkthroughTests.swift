@@ -376,7 +376,8 @@ final class WalkthroughTests: XCTestCase {
         let worked = app.buttons["musclesToggle"]
         for _ in 0..<4 where !worked.isHittable || worked.frame.maxY > app.buttons["summaryDone"].frame.minY { app.swipeUp() }
         worked.tap()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS ' set'")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'worked-'")).firstMatch
+            .waitForExistence(timeout: 5))
         shot("34-muscles-worked")
         app.buttons["summaryDone"].tap()
 
@@ -632,8 +633,32 @@ final class WalkthroughTests: XCTestCase {
             undo.tap()
             XCTAssertTrue(done.waitForExistence(timeout: 5), "Undo logs the set again")
 
-            // The gym lacks this machine: one tap swaps in the closest thing it has.
+            // One set more, then one fewer.
+            let add = app.buttons["addSet"], remove = app.buttons["removeSet"]
+            let count = app.staticTexts.matching(NSPredicate(format: "label MATCHES[c] 'set 2 of [0-9]+'")).firstMatch
+            XCTAssertTrue(count.waitForExistence(timeout: 5))
+            let planned = count.label
+            for _ in 0..<6 where !(add.exists && add.isHittable) { app.swipeUp(velocity: .slow) }
+            add.tap()
+            XCTAssertNotEqual(count.label, planned, "Add a set")
+            for _ in 0..<6 where !(remove.exists && remove.isHittable) { app.swipeUp(velocity: .slow) }
+            remove.tap()
+            XCTAssertEqual(count.label, planned, "Remove a set")
+
+            // Un-check again and swap while Undo is up: the bar must go with the set.
+            for _ in 0..<6 where !(done.exists && done.isHittable) { app.swipeDown(velocity: .slow) }
+            done.tap()
+            XCTAssertTrue(undo.waitForExistence(timeout: 5))
             let swap = app.buttons["swapExercise"]
+            for _ in 0..<6 where !swap.isHittable { app.swipeDown(velocity: .slow) }
+            swap.tap()
+            let match = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'swap-'")).firstMatch
+            XCTAssertTrue(match.waitForExistence(timeout: 5))
+            match.tap()
+            XCTAssertTrue(log.waitForExistence(timeout: 5))
+            XCTAssertTrue(undo.waitForNonExistence(timeout: 3))
+
+            // The gym lacks this machine: one tap swaps in the closest thing it has.
             for _ in 0..<6 where !swap.isHittable { app.swipeDown(velocity: .slow) }
             let before = swap.label
             app.choose("Do this later", from: "addMenu")

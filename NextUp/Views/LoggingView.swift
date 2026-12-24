@@ -424,7 +424,7 @@ struct LoggingView: View {
                             .scaledFont(14)
                             .foregroundStyle(Theme.muted)
                             .multilineTextAlignment(.leading)
-                            .lineLimit(explained ? nil : 1)
+                            .lineLimit(explained || dynamicTypeSize.isAccessibilitySize ? nil : 1)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                     }
@@ -967,15 +967,20 @@ struct LoggingView: View {
                         .scaledFont(12, weight: .bold)
                         .foregroundStyle(Theme.volt)
                         .accessibilityHidden(true)
-                    Text(plates)
-                        .scaledFont(14, weight: .semibold)
-                        .monospacedDigit()
-                    if entry.exercise?.equipment == "smith" {
-                        smithBarMenu(entry, bar: bar)
-                    } else if bar > 0 {
-                        Text("· \(Fmt.lb(bar)) bar")
-                            .scaledFont(13)
-                            .foregroundStyle(Theme.muted)
+                    // At the largest text the bar goes under the plates, so "2 × 45" stays on one line.
+                    let large = dynamicTypeSize.isAccessibilitySize
+                    let row = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 6))
+                    row {
+                        AmountText(plates)
+                            .scaledFont(14, weight: .semibold)
+                            .monospacedDigit()
+                        if entry.exercise?.equipment == "smith" {
+                            smithBarMenu(entry, bar: bar)
+                        } else if bar > 0 {
+                            Text("\(large ? "" : "· ")\(Fmt.lb(bar)) bar")
+                                .scaledFont(13)
+                                .foregroundStyle(Theme.muted)
+                        }
                     }
                     Spacer(minLength: 0)
                 }

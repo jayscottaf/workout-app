@@ -63,9 +63,9 @@ final class CoachBriefTests: XCTestCase {
     }
 
     func testTipUsesTheTopWorkingWeight() {
-        // Name both the opening set and the top of the pyramid.
+        // Name both the opening set and the top of the pyramid. 35 and 40 reached 12, so they move up by themselves.
         let press = exercise("Bench", today: [(35, 12), (40, 12), (45, 11)], last: [(35, 12), (40, 11), (45, 10)])
-        XCTAssertEqual(CoachBrief.tip([press]), "Start Bench at 35 lb for 12 reps. The heaviest set is 45 lb.")
+        XCTAssertEqual(CoachBrief.tip([press]), "Start Bench at 40 lb for 8 reps. The heaviest set is 45 lb.")
     }
 
     func testOneExerciseIsNamed() {

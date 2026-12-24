@@ -231,6 +231,7 @@ struct LoggingView: View {
         Store.swap(entry, to: exercise, in: workout, gym: gym, history: history,
                    overrides: Store.rangeOverrides(prefs), context: context, remember: remember)
         index = workout.sortedEntries.firstIndex(where: { $0.order == target }) ?? index
+        Usage.count(.exerciseSwapped)
     }
 
     private func topBar(entries: [ExerciseEntry], position: Int) -> some View {

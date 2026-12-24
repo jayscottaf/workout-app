@@ -66,6 +66,7 @@ enum Store {
             addEntry(planned, order: order, to: workout, context: context)
         }
         context.saveOrReport()
+        Usage.count(.workoutStarted(quick: quick))
         return workout
     }
 
@@ -511,6 +512,7 @@ enum Store {
         guard !workout.completedSets.isEmpty else {
             context.delete(workout)
             context.saveOrReport()
+            Usage.count(.workoutDiscarded)
             return false
         }
         // A paired Watch may still have logs in transit. Preserve their original UUIDs.
@@ -522,6 +524,8 @@ enum Store {
             return false
         }
         workout.confirmedSkips = Set(skipped)
+        Usage.count(.workoutFinished(sets: workout.completedSets.count,
+                                     minutes: Int(date.timeIntervalSince(workout.startedAt) / 60)))
         return true
     }
 

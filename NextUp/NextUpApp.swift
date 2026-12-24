@@ -187,6 +187,7 @@ struct RootView: View {
                 Task { await health.refresh() }
                 WatchLink.shared.push()
                 SettingsSync.run(context)
+                Usage.opened()
             }
             if phase == .active || phase == .background { refreshCoach() }
         }

@@ -29,6 +29,7 @@ final class HealthService: ObservableObject {
         guard try CardioRecord.stage([entry], in: context) == 1 else { throw WorkoutBackup.Problem.existing }
         let rows = try CardioRecord.entries(in: context)
         try context.save()
+        Usage.count(.cardioLogged)
         receiveCardio(rows)
         if journal.timer != nil {
             // The workout is already durable. A failed timer cleanup must not prompt a second save.

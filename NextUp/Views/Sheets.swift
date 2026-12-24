@@ -197,6 +197,7 @@ struct SwapSheet: View {
     private func missingButton(_ current: ExerciseDef, gym: Gym, instead: ExerciseDef) -> some View {
         Button {
             Store.setHas(current.equipmentType, false, gym: gym, context: context)
+            Usage.count(.machineMissing)
             // For today: from now on the routine finds the closest thing this gym has by itself.
             choose(instead, false)
         } label: {

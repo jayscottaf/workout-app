@@ -64,9 +64,10 @@ struct WelcomeView: View {
                     RoutineStore.shared.use(chosen)
                     weeklyGoal = daysPerWeek
                     onDone()
+                    Usage.count(.setupFinished(routine: chosen.id, daysPerWeek: daysPerWeek))
                 }
                     .buttonStyle(PrimaryButtonStyle()).accessibilityIdentifier("welcomeDone")
-                Text("You can change any of this later in Settings.")
+                Text("You can change any of this later in Settings. Next Up shares anonymous counts, like workouts finished, to help improve the app. Turn that off in Settings, Your data.")
                     .scaledFont(14).foregroundStyle(Theme.muted)
             }
             .padding(24)

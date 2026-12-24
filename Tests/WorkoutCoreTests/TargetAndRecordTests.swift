@@ -34,6 +34,15 @@ final class TargetAndRecordTests: XCTestCase {
         XCTAssertNil(Progression.weightToCarry(logged: 110, planned: 110, previous: 100, next: 100, nextPlanned: 100))
     }
 
+    func testUncheckingASetFallsBackToTheOneBefore() {
+        // Planned 35. Set 1 at 95 stays logged after set 2 is un-checked, so set 3 is 95, not 35.
+        XCTAssertEqual(Progression.weightFollowing([(95, 35)], planned: 35), 95)
+        XCTAssertEqual(Progression.weightFollowing([], planned: 35), 35)
+        // A ladder logged as planned keeps its plan.
+        XCTAssertEqual(Progression.weightFollowing([(20, 20), (25, 25)], planned: 30), 30)
+        XCTAssertEqual(Progression.weightFollowing([(120, 150), (150, 150)], planned: 150), 150)
+    }
+
     // MARK: a different weight on each set
 
     func testEachSetIsJudgedByItself() {

@@ -447,9 +447,12 @@ enum Store {
 
     static func reopen(_ set: SetEntry, context: ModelContext) {
         set.entry?.workout?.confirmedSkips.remove(set.id)
-        // Later sets that only copied this weight go back to the plan, then follow whatever you log instead.
-        for next in set.entry?.sortedSets ?? [] where next.completedAt == nil && next.index > set.index && next.weight == set.weight {
-            next.weight = next.targetWeight
+        // Later sets that only copied this weight go back to what the sets still logged leave them at.
+        let sets = set.entry?.sortedSets ?? []
+        for next in sets where next.completedAt == nil && next.index > set.index && next.weight == set.weight {
+            let logged = sets.filter { $0.completedAt != nil && $0.id != set.id && $0.index < next.index }
+            next.weight = Progression.weightFollowing(logged.map { (weight: $0.weight, planned: $0.targetWeight) },
+                                                      planned: next.targetWeight)
         }
         let hadBadge = set.prKindRaw != nil
         set.completedAt = nil

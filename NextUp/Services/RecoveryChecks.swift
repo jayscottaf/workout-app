@@ -59,6 +59,7 @@ struct RecoveryChecks: View {
         Store.complete(second, in: entry, history: History([]), context: context)
         try check(third.weight == planned + 30)
         Store.reopen(second, context: context)
+        try check(third.weight == planned + 15)
         Store.reopen(first, context: context)
         first.weight = planned
         second.weight = planned

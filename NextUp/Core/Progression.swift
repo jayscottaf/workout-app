@@ -322,6 +322,18 @@ enum Progression {
         return follows && next != logged ? logged : nil
     }
 
+    /// What an untouched set planned at `planned` weighs after `logged` (the sets before it, in order).
+    static func weightFollowing(_ logged: [(weight: Double, planned: Double)], planned: Double) -> Double {
+        var weight = planned
+        var previous: Double?
+        for set in logged {
+            weight = weightToCarry(logged: set.weight, planned: set.planned, previous: previous,
+                                   next: weight, nextPlanned: planned) ?? weight
+            previous = set.weight
+        }
+        return weight
+    }
+
     /// The nearest real weight: a multiple of `increment`, or on a stack that starts at `start`, `start` plus a multiple.
     /// Weight for the sets still to come after one is logged mid-workout, or nil to leave them alone.
     /// Reaching the top of the rep range (not only going past it) means the weight is light enough

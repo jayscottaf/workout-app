@@ -10,6 +10,22 @@ on:
       - .github/workflows/marketing-shots.yml
 
 jobs:
+  mac-wait:
+    name: Mac availability
+    # If GitHub has no Mac free, cancels the run (no email, not a pass) instead of letting it fail.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    continue-on-error: true
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - run: .github/scripts/cancel-if-no-mac.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WATCH_JOB: Mac availability
+
   shots:
     runs-on: macos-15-intel
     timeout-minutes: 45

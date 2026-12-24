@@ -9,6 +9,7 @@ struct SettingsView: View {
     @AppStorage(RestSetting.key) private var restSeconds = 0
     @AppStorage(Units.key) private var unitRaw = WeightUnit.lb.rawValue
     @AppStorage(CoachSetting.enabledKey) private var coachEnabled = false
+    @ScaledMetric private var iconWidth: CGFloat = 28
 
     var body: some View {
         NavigationStack {
@@ -51,13 +52,16 @@ struct SettingsView: View {
         NavigationLink {
             page()
         } label: {
-            Label {
+            // Not a Label: at larger text a list wraps its second line under the icon.
+            HStack(spacing: 14) {
+                Image(systemName: icon)
+                    .foregroundStyle(Theme.volt)
+                    .frame(width: iconWidth)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                     Text(detail).font(.footnote).foregroundStyle(.secondary)
                 }
-            } icon: {
-                Image(systemName: icon).foregroundStyle(Theme.volt)
             }
         }
         .accessibilityIdentifier(id)

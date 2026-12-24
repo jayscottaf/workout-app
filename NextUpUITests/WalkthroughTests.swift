@@ -678,6 +678,9 @@ final class WalkthroughTests: XCTestCase {
             XCTAssertTrue(log.waitForExistence(timeout: 5))
             XCTAssertNotEqual(swap.label, next)
 
+            // The only logged set was un-checked above, and a workout with none is thrown away.
+            log.tap()
+            app.endRest()
             app.buttons["finishWorkout"].tap()
             let confirm = app.buttons["Finish workout"]
             if confirm.waitForExistence(timeout: 3) { confirm.tap() }

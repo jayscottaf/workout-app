@@ -21,7 +21,7 @@ struct EditWorkoutSheet: View {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Edit workout")
-                            .scaledFont(26, weight: .heavy, design: .rounded)
+                            .scaledTitle(26)
                             .accessibilityAddTraits(.isHeader)
                         Text("Tap a set to change it.")
                             .scaledFont(14)

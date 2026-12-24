@@ -13,6 +13,7 @@ struct SwapSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showAll = false
 
     var body: some View {
@@ -26,7 +27,7 @@ struct SwapSheet: View {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Swap \(entry.name.lowercased())")
-                        .scaledFont(26, weight: .heavy, design: .rounded)
+                        .scaledTitle(26)
                         .accessibilityAddTraits(.isHeader)
                     Text("Choose another exercise for the same muscles.")
                         .scaledFont(14)
@@ -92,8 +93,12 @@ struct SwapSheet: View {
                         Button { onPick(option.exercise) } label: {
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 3) {
-                                    HStack(spacing: 8) {
+                                    // At the largest text the badge goes under the name, so no word splits.
+                                    let heading = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
+                                                                                     : AnyLayout(HStackLayout(spacing: 8))
+                                    heading {
                                         Text(option.exercise.name).scaledFont(17, weight: .bold)
+                                            .multilineTextAlignment(.leading)
                                         if option.isBestMatch && alternative == nil {
                                             Text("BEST MATCH")
                                                 .scaledFont(11, weight: .heavy)

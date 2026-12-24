@@ -21,7 +21,7 @@ struct AddExerciseSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     Text("Add an exercise")
-                        .scaledFont(26, weight: .heavy, design: .rounded)
+                        .scaledTitle(26)
                         .accessibilityAddTraits(.isHeader)
                     searchField
                     if query.trimmingCharacters(in: .whitespaces).isEmpty {

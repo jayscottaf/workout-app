@@ -46,10 +46,10 @@ struct SummaryView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     CapsLabel(isFresh ? "Workout done" : "Workout", color: Theme.volt)
                     Text(workout.title)
-                        .scaledFont(38, weight: .heavy, design: .rounded)
+                        .scaledTitle(dynamicTypeSize.isAccessibilitySize ? 34 : 38)
                         .tracking(-0.8)
                         .minimumScaleFactor(0.7)
-                        .lineLimit(1)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
                         .accessibilityAddTraits(.isHeader)
                     Text(subtitle)
                         .scaledFont(15)
@@ -63,7 +63,9 @@ struct SummaryView: View {
                         .opacity(appeared || !isFresh ? 1 : 0)
                 }
 
-                HStack(spacing: 12) {
+                // At the largest text three across cut the numbers off, so they go one under another.
+                let stats = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+                stats {
                     stat(durationText, "time")
                     stat("\(workout.completedSets.count)", "sets")
                     stat(Int(Units.shown(workout.totalVolume)).formatted(), "\(Units.symbol) moved")
@@ -74,8 +76,8 @@ struct SummaryView: View {
                 } else {
                     VStack(alignment: .leading, spacing: 10) {
                         CapsLabel("What it means")
-                        Text(Store.summaryText(workout, workouts: workouts, gym: gym?.info,
-                                               rangeOverrides: Store.rangeOverrides(exercisePrefs)))
+                        AmountText(Store.summaryText(workout, workouts: workouts, gym: gym?.info,
+                                                     rangeOverrides: Store.rangeOverrides(exercisePrefs)))
                             .scaledFont(15)
                             .lineSpacing(3)
                             .fixedSize(horizontal: false, vertical: true)
@@ -103,7 +105,7 @@ struct SummaryView: View {
                     ForEach(workout.sortedEntries) { entry in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(entry.name).scaledFont(15, weight: .bold)
-                            Text(setsLine(entry))
+                            AmountText(setsLine(entry))
                                 .scaledFont(14)
                                 .monospacedDigit()
                                 .foregroundStyle(Theme.muted)
@@ -208,15 +210,20 @@ struct SummaryView: View {
                     Button {
                         withAnimation(.easeInOut(duration: 0.2)) { openMuscle = open ? nil : item.muscle }
                     } label: {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(item.muscle.title).scaledFont(15, weight: .semibold)
-                        if split {
-                            Image(systemName: "chevron.down")
-                                .scaledFont(10, weight: .heavy)
-                                .foregroundStyle(Theme.muted)
-                                .rotationEffect(.degrees(open ? 180 : 0))
+                    // At the largest text the numbers go under the muscle, so no word splits.
+                    let row = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                                                                 : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+                    row {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(item.muscle.title).scaledFont(15, weight: .semibold)
+                            if split {
+                                Image(systemName: "chevron.down")
+                                    .scaledFont(10, weight: .heavy)
+                                    .foregroundStyle(Theme.muted)
+                                    .rotationEffect(.degrees(open ? 180 : 0))
+                            }
                         }
-                        Spacer(minLength: 8)
+                        if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 8) }
                         Text(Self.setsText(item.mainSets))
                             .scaledFont(15, weight: .bold)
                             .monospacedDigit()
@@ -227,7 +234,7 @@ struct SummaryView: View {
                                 .foregroundStyle(Theme.muted)
                         }
                     }
-                    .frame(minHeight: 28)
+                    .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
                     .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -276,7 +283,7 @@ struct SummaryView: View {
                 CapsLabel("Coach")
             }
             if let brief {
-                Text(brief.verdict)
+                AmountText(brief.verdict)
                     .scaledFont(16, weight: .semibold)
                     .lineSpacing(3)
                     .fixedSize(horizontal: false, vertical: true)
@@ -286,7 +293,7 @@ struct SummaryView: View {
                         Text("Next time")
                             .scaledFont(13, weight: .bold)
                             .foregroundStyle(Theme.muted)
-                        Text(brief.tip)
+                        AmountText(brief.tip)
                             .scaledFont(15)
                             .lineSpacing(2)
                             .fixedSize(horizontal: false, vertical: true)
@@ -333,17 +340,19 @@ struct SummaryView: View {
                 Text(gap.text)
                     .scaledFont(15, weight: .semibold)
                     .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 10) {
+                let actions = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                                                                 : AnyLayout(HStackLayout(spacing: 10))
+                actions {
                     Button {
                         addGap(gap)
                     } label: {
                         Label(gap.addText, systemImage: "plus")
                             .scaledFont(14, weight: .semibold)
-                            .lineLimit(2)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                             .multilineTextAlignment(.leading)
                             .padding(.horizontal, 12)
                             .frame(minHeight: 40)
-                            .background(Theme.volt.opacity(0.15), in: Capsule())
+                            .background(Theme.volt.opacity(0.15), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("coachGapAdd")
@@ -474,9 +483,11 @@ struct SummaryView: View {
     }
 
     private func stat(_ value: String, _ label: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+                                                        : AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+        return layout {
             Text(value)
-                .scaledFont(24, weight: .heavy, design: .rounded)
+                .scaledTitle(24)
                 .monospacedDigit()
                 .minimumScaleFactor(0.6)
                 .lineLimit(1)
@@ -493,7 +504,7 @@ struct SummaryView: View {
             HStack(spacing: 10) {
                 Image(systemName: "trophy.fill").scaledFont(22, weight: .bold)
                 Text("\(records.count) personal record\(records.count == 1 ? "" : "s")")
-                    .scaledFont(22, weight: .heavy, design: .rounded)
+                    .scaledTitle(22)
             }
             VStack(spacing: 8) {
                 ForEach(records) { set in
@@ -524,7 +535,9 @@ struct SummaryView: View {
     }
 
     private func weekCard(_ status: WeekStatus) -> some View {
-        HStack(spacing: 14) {
+        let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+                                                        : AnyLayout(HStackLayout(spacing: 14))
+        return layout {
             VStack(alignment: .leading, spacing: 3) {
                 Text(status.goalReached
                      ? "Week goal reached: \(status.thisWeek) of \(status.goal)"
@@ -534,7 +547,7 @@ struct SummaryView: View {
                     .scaledFont(13)
                     .foregroundStyle(Theme.muted)
             }
-            Spacer(minLength: 0)
+            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
             HStack(spacing: 4) {
                 ForEach(0..<status.goal, id: \.self) { i in
                     Capsule()

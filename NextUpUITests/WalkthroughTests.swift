@@ -540,6 +540,45 @@ final class WalkthroughTests: XCTestCase {
         }
     }
 
+    /// The iPhone's very largest text: titles stay on one line instead of splitting ("Progre/ss").
+    /// The workout and summary are saved as screenshots to look at; nothing here checks their words.
+    @MainActor
+    func testLargestText() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demoData", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["Progress"].waitForExistence(timeout: 30))
+        shot("60-largest-today")
+        for tab in ["Progress", "Gyms", "Today"] {
+            app.tabBars.buttons[tab].tap()
+            let title = app.staticTexts[tab].firstMatch
+            XCTAssertTrue(title.waitForExistence(timeout: 10))
+            XCTAssertLessThan(title.frame.height, 90, "\(tab) must stay on one line")
+            shot("61-largest-\(tab.lowercased())")
+        }
+        let start = app.buttons["startWorkout"]
+        for _ in 0..<8 where !start.isHittable { app.swipeUp(velocity: .slow) }
+        start.tap()
+        let log = app.buttons["logSet"]
+        XCTAssertTrue(log.waitForExistence(timeout: 10))
+        shot("62-largest-logging")
+        for _ in 0..<5 where !log.isHittable { app.swipeUp(velocity: .slow) }
+        log.tap()
+        app.endRest()
+        app.swipeUp()
+        shot("63-largest-logged-set")
+        app.buttons["finishWorkout"].tap()
+        let confirm = app.buttons["Finish workout"]
+        if confirm.waitForExistence(timeout: 3) { confirm.tap() }
+        XCTAssertTrue(app.buttons["summaryDone"].waitForExistence(timeout: 10))
+        shot("64-largest-summary")
+        app.swipeUp()
+        shot("65-largest-summary-lower")
+        let muscles = app.descendants(matching: .any)["musclesWorked"].firstMatch
+        for _ in 0..<6 where !muscles.isHittable { app.swipeUp(velocity: .slow) }
+        shot("66-largest-muscles")
+    }
+
     /// The library: open a muscle group, then search.
     @MainActor
     func testExerciseLibrary() {

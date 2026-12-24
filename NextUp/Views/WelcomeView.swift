@@ -22,7 +22,7 @@ struct WelcomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 Image(systemName: "dumbbell.fill").font(.largeTitle).foregroundStyle(Theme.volt)
-                Text("Your first workout").scaledFont(32, weight: .heavy, design: .rounded)
+                Text("Your first workout").scaledTitle(32)
                     .accessibilityAddTraits(.isHeader)
                 Text("Adjust the weight and reps, then tap Log set. Next time, your sets guide the plan.")
                     .foregroundStyle(Theme.muted)

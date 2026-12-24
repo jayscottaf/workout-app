@@ -731,7 +731,9 @@ struct LoggingView: View {
     }
 
     private func subtitle(_ entry: ExerciseEntry) -> String {
-        [entry.equipmentName, "\(entry.repLow) to \(entry.repHigh) \(entry.isTimed ? "seconds" : "reps")"].joined(separator: " · ")
+        let range = "\(entry.repLow) to \(entry.repHigh) \(entry.isTimed ? "seconds" : "reps")"
+        // A machine named like its exercise is already the title above.
+        return entry.equipmentName == entry.name ? range : "\(entry.equipmentName) · \(range)"
     }
 
     /// Smith machine bars vary from gym to gym. Tap to say what this one weighs (it is often on a sticker

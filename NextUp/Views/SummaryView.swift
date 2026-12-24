@@ -85,7 +85,7 @@ struct SummaryView: View {
                 let stats = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
                 stats {
                     stat(durationText, "time")
-                    stat("\(workout.completedSets.count)", "sets")
+                    stat("\(workout.completedSets.count)", workout.completedSets.count == 1 ? "set" : "sets")
                     stat(Int(Units.shown(workout.totalVolume)).formatted(), "\(Units.symbol) moved")
                 }
 

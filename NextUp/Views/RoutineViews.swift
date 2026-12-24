@@ -53,7 +53,7 @@ struct RoutineEditor: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(preset.name).foregroundStyle(Theme.text)
-                                Text(preset.summary).font(.footnote).foregroundStyle(.secondary)
+                                Text(preset.summary).font(.footnote).foregroundStyle(Theme.muted)
                             }
                             Spacer()
                             if routine.preset?.id == preset.id {

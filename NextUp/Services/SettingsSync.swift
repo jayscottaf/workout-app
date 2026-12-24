@@ -45,16 +45,24 @@ enum SettingsSync {
         defaults.set(workouts > 0, forKey: establishedKey)
     }
 
-    static func forgetReplaced() { defaults.removeObject(forKey: replacedKey) }
+    /// Use the settings that arrived. This iPhone's own gyms still have its old unit's weight steps.
+    static func forgetReplaced(_ context: ModelContext) {
+        if let saved = takeReplaced() { Store.moveStraySteps(from: saved.unit, to: Units.current, context: context) }
+    }
 
+    /// Go back to this iPhone's settings. The other one may have moved the gyms' weight steps to its unit already.
     static func bringBackReplaced(_ context: ModelContext) {
-        let saved = defaults.data(forKey: replacedKey).flatMap { try? JSONDecoder().decode(TrainingSettings.self, from: $0) }
-        forgetReplaced()
-        guard let saved else { return }
-        // The other iPhone may have moved the gyms' weight steps to its unit already.
-        if saved.unit != Units.current { Store.switchUnit(to: saved.unit, strayOnly: true, context: context) }
+        guard let saved = takeReplaced() else { return }
+        let arrived = Units.current
         apply(saved, over: local)
+        Store.moveStraySteps(from: arrived, to: saved.unit, context: context)
         run(context)
+    }
+
+    private static func takeReplaced() -> TrainingSettings? {
+        let saved = defaults.data(forKey: replacedKey).flatMap { try? JSONDecoder().decode(TrainingSettings.self, from: $0) }
+        defaults.removeObject(forKey: replacedKey)
+        return saved
     }
 
     static func run(_ context: ModelContext) {
@@ -127,7 +135,7 @@ enum SettingsSync {
         if new.restSeconds != old.restSeconds { defaults.set(new.restSeconds, forKey: RestSetting.key) }
         if new.firstWeights != old.firstWeights { defaults.set(new.firstWeights.rawValue, forKey: StartingLoad.key) }
         if new.keptPairs != old.keptPairs { defaults.set(new.keptPairs, forKey: "keptPairs") }
-        // The gyms' weight steps sync by themselves, already in the new unit.
+        // The gyms' weight steps sync by themselves. When both phones had a setup, answering the question moves the rest.
         if new.unit != old.unit { Units.current = new.unit }
         if new.days != old.days { RoutineStore.shared.days = new.days }
         WatchLink.shared.push()

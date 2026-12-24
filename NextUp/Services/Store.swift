@@ -198,10 +198,22 @@ enum Store {
 
     /// Pounds or kilograms. Saved weights stay as they are; every weight step moves to the new
     /// unit's grid (5 lb becomes 2.5 kg and back) so suggestions land on weights you can load.
-    static func switchUnit(to unit: WeightUnit, strayOnly: Bool = false, context: ModelContext) {
+    static func switchUnit(to unit: WeightUnit, context: ModelContext) {
         let old = Units.current
         guard old != unit else { return }
-        let convert = strayOnly ? Units.convertStrayStep : Units.convertStep
+        Units.current = unit
+        moveSteps(from: old, to: unit, by: Units.convertStep, context: context)
+    }
+
+    /// Settings from another iPhone brought its unit, but this iPhone's gyms, or the other's, may still have the
+    /// old unit's steps. Those move; steps already on the new grid stay.
+    static func moveStraySteps(from old: WeightUnit, to unit: WeightUnit, context: ModelContext) {
+        guard old != unit else { return }
+        moveSteps(from: old, to: unit, by: Units.convertStrayStep, context: context)
+    }
+
+    private static func moveSteps(from old: WeightUnit, to unit: WeightUnit,
+                                  by convert: (Double, WeightUnit, WeightUnit) -> Double, context: ModelContext) {
         for equipment in (try? context.fetch(FetchDescriptor<Equipment>())) ?? [] {
             equipment.increment = convert(equipment.increment, old, unit)
             if let start = equipment.stackStart { equipment.stackStart = convert(start, old, unit) }
@@ -214,7 +226,6 @@ enum Store {
             entry.increment = convert(entry.increment, old, unit)
             if let start = entry.stackStart { entry.stackStart = convert(start, old, unit) }
         }
-        Units.current = unit
         context.saveOrReport()
         loadCustom(context)
     }
@@ -605,7 +616,7 @@ enum Store {
             parts.append("First time logging these, so today set your starting point. Next time each set gets a target to beat.")
         } else {
             let beat = comparable.filter(\.beatLastTime).count
-            parts.append("You beat last time on \(beat) of \(comparable.count) sets.")
+            parts.append("You beat last time on \(beat) of \(comparable.count) set\(comparable.count == 1 ? "" : "s").")
         }
         let plans = summaryPlans(workout, workouts: workouts, gym: gym, rangeOverrides: rangeOverrides)
         let increase = plans.first { $0.suggestion.kind == .increase }

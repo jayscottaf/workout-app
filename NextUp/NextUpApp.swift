@@ -171,7 +171,7 @@ struct RootView: View {
         .onReceive(SettingsSync.localChanges) { _ in SettingsSync.run(context) }
         .alert("Use your other iPhone's settings?", isPresented: Binding(
             get: { replacedSettings != nil && session == nil }, set: { _ in })) {
-            Button("Use them here too") { SettingsSync.forgetReplaced() }
+            Button("Use them here too") { SettingsSync.forgetReplaced(context) }
             Button("Keep this iPhone's") { SettingsSync.bringBackReplaced(context) }
         } message: {
             Text("Your iPhones now share one routine and training settings. They were different on this one. Your choice applies to both.")

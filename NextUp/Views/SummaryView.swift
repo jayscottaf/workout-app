@@ -21,6 +21,10 @@ struct SummaryView: View {
     @State private var editing = false
     @State private var previewShare = false
     @State private var includePrevious = false
+    /// "Muscles worked" and "What you did" open with a tap. A past workout opens with its sets showing: they are what you came for.
+    @State private var showMuscles = false
+    @State private var showSets: Bool?
+    private var setsOpen: Bool { showSets ?? !isFresh }
     /// The muscle row that is open to show its parts.
     @State private var openMuscle: Muscle?
     @Query(sort: \Gym.createdAt) private var gyms: [Gym]
@@ -63,14 +67,6 @@ struct SummaryView: View {
                         .opacity(appeared || !isFresh ? 1 : 0)
                 }
 
-                // At the largest text three across cut the numbers off, so they go one under another.
-                let stats = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
-                stats {
-                    stat(durationText, "time")
-                    stat("\(workout.completedSets.count)", "sets")
-                    stat(Int(Units.shown(workout.totalVolume)).formatted(), "\(Units.symbol) moved")
-                }
-
                 if showsCoach {
                     coachCard
                 } else {
@@ -85,30 +81,39 @@ struct SummaryView: View {
                     .card()
                 }
 
-                musclesCard
+                // At the largest text three across cut the numbers off, so they go one under another.
+                let stats = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+                stats {
+                    stat(durationText, "time")
+                    stat("\(workout.completedSets.count)", "sets")
+                    stat(Int(Units.shown(workout.totalVolume)).formatted(), "\(Units.symbol) moved")
+                }
 
                 if isFresh { weekCard(status) }
 
+                musclesCard
+
                 VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        CapsLabel("What you did")
-                        Spacer()
+                    HStack(spacing: 12) {
+                        foldHeader("What you did", detail: exerciseCount, open: setsOpen, id: "whatYouDid") { showSets = !setsOpen }
                         Button("Edit") { editing = true }
                             .scaledFont(14, weight: .semibold)
                             .foregroundStyle(Theme.volt)
-                            .frame(minWidth: 44, minHeight: 32, alignment: .trailing)
+                            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
                             .contentShape(Rectangle())
                             .buttonStyle(.plain)
                             .accessibilityLabel("Edit this workout")
                             .accessibilityIdentifier("editWorkout")
                     }
-                    ForEach(workout.sortedEntries) { entry in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(entry.name).scaledFont(15, weight: .bold)
-                            Text(setsLine(entry))
-                                .scaledFont(14)
-                                .monospacedDigit()
-                                .foregroundStyle(Theme.muted)
+                    if setsOpen {
+                        ForEach(workout.sortedEntries) { entry in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(entry.name).scaledFont(15, weight: .bold)
+                                Text(setsLine(entry))
+                                    .scaledFont(14)
+                                    .monospacedDigit()
+                                    .foregroundStyle(Theme.muted)
+                            }
                         }
                     }
                 }
@@ -203,7 +208,9 @@ struct SummaryView: View {
         let helpersOnly = work.filter { $0.mainSets == 0 }
         if !work.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                CapsLabel("Muscles worked")
+                foldHeader("Muscles worked", detail: main.map(\.muscle.title).joined(separator: ", "),
+                           open: showMuscles, id: "musclesToggle") { showMuscles.toggle() }
+                if showMuscles {
                 ForEach(main, id: \.muscle) { item in
                     let split = MuscleParts.hasParts(item.muscle)
                     let open = openMuscle == item.muscle
@@ -255,10 +262,49 @@ struct SummaryView: View {
                         .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                }
             }
             .card()
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("musclesWorked")
         }
+    }
+
+    private var exerciseCount: String {
+        let count = workout.sortedEntries.count
+        return "\(count) exercise\(count == 1 ? "" : "s")"
+    }
+
+    /// The title of a section that opens with a tap, with a short line about what is inside while it is closed.
+    private func foldHeader(_ title: String, detail: String, open: Bool, id: String, toggle: @escaping () -> Void) -> some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) { toggle() }
+        } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    CapsLabel(title)
+                    if !open {
+                        Text(detail)
+                            .scaledFont(14)
+                            .foregroundStyle(Theme.muted)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                            .multilineTextAlignment(.leading)
+                    }
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.down")
+                    .scaledFont(12, weight: .heavy)
+                    .foregroundStyle(Theme.muted)
+                    .rotationEffect(.degrees(open ? 180 : 0))
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(open ? "Open" : detail)
+        .accessibilityHint(open ? "Hides the details" : "Shows the details")
+        .accessibilityIdentifier(id)
     }
 
     // MARK: coach

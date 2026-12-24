@@ -21,6 +21,20 @@ private struct RecordBanner: Equatable {
     let detail: String
 }
 
+/// A done set you just tapped open again, as it was, so one tap can put it back.
+private struct UnloggedSet: Equatable {
+    let id = UUID()
+    let set: SetEntry
+    let entry: ExerciseEntry
+    let weight: Double
+    let reps: Int
+    let date: Date
+    /// The sets after it, whose weights can move when it opens.
+    let later: [(set: SetEntry, weight: Double)]
+
+    static func == (a: UnloggedSet, b: UnloggedSet) -> Bool { a.id == b.id }
+}
+
 /// Fast set logging: sets are pre-filled, one tap confirms, +/- adjusts, rest starts by itself.
 struct LoggingView: View {
     /// Redraws every weight when pounds or kilograms is changed in Settings.
@@ -31,8 +45,6 @@ struct LoggingView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.openURL) private var openURL
     @AppStorage("keptPairs") private var keptPairs = ""
-    /// Hides the one-line tip once you have marked how a set felt.
-    @AppStorage("usedEffort") private var usedEffort = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject private var rest: RestTimer
     @EnvironmentObject private var health: HealthService
@@ -49,6 +61,8 @@ struct LoggingView: View {
     /// The exercise waiting on "Remove from this workout?" (only asked when sets are logged on it).
     @State private var removing: ExerciseEntry?
     @State private var banner: RecordBanner?
+    /// Shows "Undo" for a few seconds after a done set is tapped open.
+    @State private var unlogged: UnloggedSet?
     /// Exercises whose warm-up list is open. Closed by default to keep the working set in view.
     @State private var openWarmUps: Set<PersistentIdentifier> = []
     /// Exercises whose full "why today's targets" text is open. Two lines by default.
@@ -60,6 +74,7 @@ struct LoggingView: View {
     /// The machine whose settings (seat, pads) are being edited, and the text so far.
     @State private var editingNotes: Equipment?
     @State private var notesDraft = ""
+    @State private var notingExercise: ExerciseDef?
     /// The set whose weight is being typed in, after a tap on the weight number.
     @State private var typingWeight: SetEntry?
 
@@ -96,10 +111,13 @@ struct LoggingView: View {
         }
         .screen()
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if rest.isRunning {
-                // The exercises this rest follows; for a rest started on the Watch, the one on screen.
-                let resting = entries.filter { rest.exerciseIDs.contains($0.exerciseID) }
-                RestBar(exercises: !resting.isEmpty ? resting : entries.indices.contains(position) ? [entries[position]] : [])
+            VStack(spacing: 0) {
+                if let unlogged { undoBar(unlogged, history: history) }
+                if rest.isRunning {
+                    // The exercises this rest follows; for a rest started on the Watch, the one on screen.
+                    let resting = entries.filter { rest.exerciseIDs.contains($0.exerciseID) }
+                    RestBar(exercises: !resting.isEmpty ? resting : entries.indices.contains(position) ? [entries[position]] : [])
+                }
             }
         }
         .overlay(alignment: .top) {
@@ -147,10 +165,12 @@ struct LoggingView: View {
         } message: { machine in
             Text("Remembered for \(machine.name) at \(gym?.name ?? "this gym").")
         }
+        .modifier(ExerciseNoteAlert(exercise: $notingExercise, draft: $notesDraft))
         .animation(.spring(duration: 0.35), value: banner)
         .animation(.easeOut(duration: 0.2), value: rest.isRunning)
+        .animation(.easeOut(duration: 0.2), value: unlogged)
         .sheet(item: $swapping) { entry in
-            SwapSheet(entry: entry, gym: gym, history: history) { exercise, remember in
+            SwapSheet(entry: entry, gym: gym, history: history, taken: Set(entries.map(\.exerciseID))) { exercise, remember in
                 switchExercise(entry, to: exercise, remember: remember, history: history)
                 swapping = nil
             }
@@ -291,47 +311,63 @@ struct LoggingView: View {
 
     private func addMenu(entries: [ExerciseEntry], position: Int) -> some View {
         Menu {
-            Button { showAdd = true } label: { Label("Add an exercise", systemImage: "plus") }
+            Section {
+                Button { showAdd = true } label: { Label("Add an exercise", systemImage: "plus") }
+                if gym != nil {
+                    Button { showEquipment = true } label: {
+                        Label("Equipment at \(gym?.name ?? "this gym")", systemImage: "dumbbell")
+                    }
+                }
+            }
             if entries.indices.contains(position) {
                 let current = entries[position]
-                if current.supersetID != nil {
-                    Button { Store.endSuperset(current, in: workout, context: context) } label: {
-                        Label("Stop the superset", systemImage: "link.badge.plus")
-                    }
-                } else {
-                    let others = entries.filter { $0.id != current.id && !$0.isDone }
+                let others = entries.filter { $0.id != current.id && !$0.isDone }
+                Section(current.name) {
                     if !current.isDone, !others.isEmpty {
+                        Button { doLater(current, entries: entries) } label: {
+                            Label("Do this later", systemImage: "clock.arrow.circlepath")
+                        }
+                    }
+                    stepMenu(current)
+                    if let exercise = current.exercise {
+                        Button { editNote(exercise) } label: {
+                            Label(Store.note(for: exercise.id, in: prefs).isEmpty ? "Add a note" : "Edit note", systemImage: "note.text")
+                        }
+                    }
+                    if current.supersetID != nil {
+                        Button { Store.endSuperset(current, in: workout, context: context) } label: {
+                            Label("Stop the superset", systemImage: "link.badge.plus")
+                        }
+                    } else if !current.isDone, !others.isEmpty {
                         Menu {
                             ForEach(others) { other in
                                 Button(other.name) { Store.superset(current, with: other, in: workout, context: context) }
                             }
                         } label: {
-                            Label("Superset \(current.name) with…", systemImage: "link")
+                            Label("Superset with…", systemImage: "link")
                         }
                     }
-                }
-            }
-            if entries.indices.contains(position) {
-                let current = entries[position]
-                Button(role: .destructive) { requestRemove(current) } label: {
-                    Label("Remove \(current.name) from this workout", systemImage: "trash")
-                }
-                .accessibilityIdentifier("removeExercise")
-            }
-            if gym != nil {
-                Button { showEquipment = true } label: {
-                    Label("Equipment at \(gym?.name ?? "this gym")", systemImage: "dumbbell")
+                    Button(role: .destructive) { requestRemove(current) } label: {
+                        Label("Remove from this workout", systemImage: "trash")
+                    }
+                    .accessibilityIdentifier("removeExercise")
                 }
             }
         } label: {
-            Image(systemName: "plus")
+            Image(systemName: "ellipsis")
                 .scaledFont(16, weight: .heavy)
                 .foregroundStyle(Theme.volt)
                 .frame(width: 44, height: 44)
                 .background(Theme.surface, in: Circle())
         }
-        .accessibilityLabel("Add or remove an exercise, make a superset or change gym equipment")
+        .menuOrder(.fixed)
+        .accessibilityLabel("More: add an exercise, do this later, weight steps, note, superset or remove")
         .accessibilityIdentifier("addMenu")
+    }
+
+    private func editNote(_ exercise: ExerciseDef) {
+        notesDraft = Store.note(for: exercise.id, in: prefs)
+        notingExercise = exercise
     }
 
     private func elapsed(at date: Date) -> String {
@@ -367,14 +403,28 @@ struct LoggingView: View {
                     HStack(spacing: 8) {
                         machineNotes(entry)
                         Spacer(minLength: 0)
-                        exerciseActions(entry, entries: entries)
+                        swapButton(entry)
                     }
                     VStack(alignment: .leading, spacing: 4) {
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 8) { exerciseActions(entry, entries: entries) }
-                            VStack(alignment: .leading, spacing: 4) { exerciseActions(entry, entries: entries) }
-                        }
+                        swapButton(entry)
                         machineNotes(entry)
+                    }
+                }
+                if let exercise = entry.exercise {
+                    let note = Store.note(for: exercise.id, in: prefs)
+                    if !note.isEmpty {
+                        Button { editNote(exercise) } label: {
+                            Label(note, systemImage: "note.text")
+                                .scaledFont(14)
+                                .foregroundStyle(Theme.text)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(minHeight: 32, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Your note: \(note). Edit")
+                        .accessibilityIdentifier("exerciseNote")
                     }
                 }
                 if let partner = workout.partner(of: entry) {
@@ -399,7 +449,7 @@ struct LoggingView: View {
             VStack(spacing: 8) {
                 ForEach(entry.sortedSets) { set in
                     if set.completedAt != nil {
-                        completedRow(set)
+                        completedRow(set, entry: entry)
                     } else if set.id == entry.nextSet?.id {
                         if dynamicTypeSize <= .large { activeCard(set, entry: entry, history: history) }
                     } else {
@@ -433,19 +483,18 @@ struct LoggingView: View {
                 .accessibilityLabel(entry.explanation)
                 .accessibilityIdentifier("explanation")
 
-                Button("Add a set") { Store.addSet(to: entry, context: context) }
-                    .scaledFont(14, weight: .semibold)
-                    .foregroundStyle(Theme.muted)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
-                    .buttonStyle(.plain)
-                if !usedEffort, !entry.completedSets.isEmpty {
-                    Text("Tip: press and hold a done set to say how it felt.")
-                        .scaledFont(12)
-                        .foregroundStyle(Theme.muted)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
+                // At the largest text they go one under another, so no word splits.
+                let setButtons = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+                setButtons {
+                    // Takes off the last set still to do. One already logged goes from its own menu.
+                    if entry.allSets.count > 1, let last = entry.sortedSets.last(where: { $0.completedAt == nil }) {
+                        Button { remove(last, from: entry) } label: { setButtonLabel("Remove a set") }
+                            .accessibilityIdentifier("removeSet")
+                    }
+                    Button { Store.addSet(to: entry, context: context) } label: { setButtonLabel("Add a set") }
+                        .accessibilityIdentifier("addSet")
                 }
+                .buttonStyle(.plain)
             }
 
             formCard(entry, pairing: entry.exercise.flatMap { ExerciseStyle.pairing($0, among: entries.compactMap(\.exercise)) }?.text)
@@ -465,35 +514,37 @@ struct LoggingView: View {
         }
     }
 
-    /// Keep both actions visible, independent of the length of the machine notes.
-    @ViewBuilder
-    private func exerciseActions(_ entry: ExerciseEntry, entries: [ExerciseEntry]) -> some View {
+    private func swapButton(_ entry: ExerciseEntry) -> some View {
         Button { swapping = entry } label: {
             Label("Swap", systemImage: "arrow.left.arrow.right")
         }
         .buttonStyle(SmallChipStyle())
         .accessibilityLabel("Swap \(entry.name) for an equivalent exercise")
         .accessibilityIdentifier("swapExercise")
-        if !entry.isDone, entries.contains(where: { $0.id != entry.id && !$0.isDone }) {
-            Button {
-                // A freshly added exercise is already last. Move focus as well as the row,
-                // skipping finished exercises and wrapping to earlier unfinished work.
-                let start = entries.firstIndex { $0.id == entry.id } ?? 0
-                withAnimation {
-                    Store.moveToEnd(entry, in: workout, context: context)
-                    let ordered = workout.sortedEntries
-                    let remaining = ordered.indices.dropLast()
-                    if let next = remaining.dropFirst(start).first(where: { !ordered[$0].isDone })
-                        ?? remaining.first(where: { !ordered[$0].isDone }) {
-                        index = next
-                    }
-                }
-            } label: {
-                Label("Later", systemImage: "clock.arrow.circlepath")
+    }
+
+    private func setButtonLabel(_ text: String) -> some View {
+        Text(text)
+            .scaledFont(14, weight: .semibold)
+            .foregroundStyle(Theme.muted)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
+            .contentShape(Rectangle())
+    }
+
+    /// "Do this later": the machine is busy. The exercise goes to the end and the next unfinished one comes up.
+    private func doLater(_ entry: ExerciseEntry, entries: [ExerciseEntry]) {
+        // A freshly added exercise is already last. Move focus as well as the row,
+        // skipping finished exercises and wrapping to earlier unfinished work.
+        let start = entries.firstIndex { $0.id == entry.id } ?? 0
+        withAnimation {
+            Store.moveToEnd(entry, in: workout, context: context)
+            let ordered = workout.sortedEntries
+            let remaining = ordered.indices.dropLast()
+            if let next = remaining.dropFirst(start).first(where: { !ordered[$0].isDone })
+                ?? remaining.first(where: { !ordered[$0].isDone }) {
+                index = next
             }
-            .buttonStyle(SmallChipStyle())
-            .accessibilityLabel("Do \(entry.name) later. Moves it to the end of the workout")
-            .accessibilityIdentifier("doLater")
         }
     }
 
@@ -525,9 +576,6 @@ struct LoggingView: View {
                         .frame(minHeight: 44)
                 }
                 .accessibilityIdentifier("stationPicker")
-            } else if let machine = options.first(where: { $0.id == entry.equipmentID }), !machine.confirmed {
-                Text("Assumed available · Log a set to confirm or swap if missing.")
-                    .scaledFont(13).foregroundStyle(Theme.muted)
             }
         }
     }
@@ -715,7 +763,6 @@ struct LoggingView: View {
     /// Choose how far + and − move the weight: 2.5, 5 or 10 lb (1.25, 2.5 or 5 kg).
     /// Stacks whose numbers don't start at 0 (2.5, 7.5, 12.5 …) pick where they start, so + and − land on real plates.
     private func stepMenu(_ entry: ExerciseEntry) -> some View {
-        let offset = StackGrid.offset(step: entry.increment, start: entry.start)
         let smallest = Units.stepChoices().first ?? 0
         let starts = StackGrid.startChoices(step: entry.increment, smallest: smallest)
         let chosen = StackGrid.chosenStart(step: entry.increment, start: entry.start, smallest: smallest)
@@ -751,23 +798,8 @@ struct LoggingView: View {
                 }
             }
         } label: {
-            HStack(spacing: 4) {
-                if offset > 0 {
-                    ViewThatFits(in: .horizontal) {
-                        Text("\(Fmt.lb(entry.increment)) steps from \(Fmt.weight(offset))")
-                        Text("\(Fmt.lb(entry.increment)) from \(Fmt.weight(offset))")
-                    }
-                } else {
-                    Text("\(Fmt.lb(entry.increment)) steps")
-                }
-                Image(systemName: "chevron.down").scaledFont(10, weight: .heavy)
-            }
-            .scaledFont(14, weight: .semibold)
-            .foregroundStyle(Theme.text)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            Label("Weight steps · \(Fmt.lb(entry.increment))", systemImage: "plus.forwardslash.minus")
         }
-        .accessibilityLabel("Weight steps: \(Fmt.weight(entry.increment)) \(Units.spoken)\(offset > 0 ? ", starting at \(Fmt.weight(offset))" : ""). Change")
         .accessibilityIdentifier("stepMenu")
     }
 
@@ -786,8 +818,17 @@ struct LoggingView: View {
         return Fmt.lb(weight)
     }
 
-    private func completedRow(_ set: SetEntry) -> some View {
-        Button { Store.reopen(set, context: context) } label: {
+    /// A done set. Tap it to open it again; the … menu says how it felt or removes it.
+    private func completedRow(_ set: SetEntry, entry: ExerciseEntry) -> some View {
+        HStack(spacing: 0) {
+            doneButton(set, entry: entry)
+            doneMenu(set, entry: entry)
+        }
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private func doneButton(_ set: SetEntry, entry: ExerciseEntry) -> some View {
+        Button { reopen(set, entry: entry) } label: {
             HStack(spacing: 14) {
                 Text("\(set.index + 1)")
                     .scaledFont(13, weight: .bold)
@@ -828,32 +869,68 @@ struct LoggingView: View {
                     .scaledFont(16, weight: .heavy)
                     .foregroundStyle(Theme.volt)
             }
-            .padding(.horizontal, 16)
+            .padding(.leading, 16)
             .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 6 : 0)
             .frame(height: dynamicTypeSize.isAccessibilitySize ? nil : 56)
             .frame(minHeight: 56)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        // Optional: how it felt. The next suggestion holds after a failed rep and jumps two steps when every set was easy.
-        .contextMenu {
-            ForEach(Effort.allCases, id: \.self) { effort in
-                Button {
-                    set.effort = set.effort == effort ? nil : effort
-                    usedEffort = true
-                    context.saveOrReport()
-                    Haptics.tap()
-                } label: {
-                    if set.effort == effort { Label(effort.title, systemImage: "checkmark") } else { Text(effort.title) }
+        .accessibilityLabel("Set \(set.index + 1) done: \(weightText(set.weight, entry: nil)) for \(set.reps) \(set.isTimed ? "seconds" : "reps")\(set.effort.map { ", \($0.title)" } ?? "")")
+        .accessibilityHint("Double tap to open this set again")
+    }
+
+    private func doneMenu(_ set: SetEntry, entry: ExerciseEntry) -> some View {
+        Menu {
+            // The next suggestion holds after a failed rep and jumps two steps when every set was easy.
+            Section("How did it feel?") {
+                ForEach(Effort.allCases, id: \.self) { effort in
+                    Button {
+                        set.effort = set.effort == effort ? nil : effort
+                        context.saveOrReport()
+                        Haptics.tap()
+                    } label: {
+                        if set.effort == effort { Label(effort.title, systemImage: "checkmark") } else { Text(effort.title) }
+                    }
                 }
             }
-        }
-        .accessibilityLabel("Set \(set.index + 1) done: \(weightText(set.weight, entry: nil)) for \(set.reps) \(set.isTimed ? "seconds" : "reps")\(set.effort.map { ", \($0.title)" } ?? "")")
-        .accessibilityHint("Double tap to edit this set. Press and hold to say how it felt")
-        .accessibilityActions {
-            ForEach(Effort.allCases, id: \.self) { effort in
-                Button("Felt \(effort.title.lowercased())") { set.effort = effort; usedEffort = true; context.saveOrReport() }
+            if entry.allSets.count > 1 {
+                Section {
+                    Button(role: .destructive) { remove(set, from: entry) } label: { Label("Remove this set", systemImage: "trash") }
+                }
             }
+        } label: {
+            Image(systemName: "ellipsis")
+                .scaledFont(15, weight: .heavy)
+                .foregroundStyle(Theme.muted)
+                .frame(width: 48)
+                .frame(minHeight: 56)
+                .contentShape(Rectangle())
+        }
+        .menuOrder(.fixed)
+        .accessibilityLabel("Set \(set.index + 1): how it felt, or remove it")
+        .accessibilityIdentifier("setMenu-\(set.index + 1)")
+    }
+
+    /// "Set 2 is no longer logged · Undo", for a few seconds.
+    private func undoBar(_ item: UnloggedSet, history: History) -> some View {
+        HStack(spacing: 12) {
+            Text("Set \(item.set.index + 1) is no longer logged")
+                .scaledFont(15, weight: .semibold)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button("Undo") { putBack(item, history: history) }
+                .buttonStyle(SmallChipStyle(fill: Theme.line, foreground: Theme.volt))
+                .accessibilityLabel("Log set \(item.set.index + 1) again as it was")
+                .accessibilityIdentifier("undoUnlog")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .background(Theme.surface2.ignoresSafeArea(edges: .bottom))
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .task(id: item.id) {
+            try? await Task.sleep(for: .seconds(8))
+            if !Task.isCancelled, unlogged == item { unlogged = nil }
         }
     }
 
@@ -923,10 +1000,7 @@ struct LoggingView: View {
             let badge = CapsLabel("Set \(set.index + 1) of \(count)", color: Theme.volt)
                 .padding(.horizontal, 9).padding(.vertical, 6)
                 .background(Theme.voltDim, in: RoundedRectangle(cornerRadius: 8))
-            ViewThatFits(in: .horizontal) {
-                HStack { badge.fixedSize(); Spacer(minLength: 4); stepMenu(entry).fixedSize() }
-                VStack(alignment: .leading, spacing: 0) { badge; stepMenu(entry) }
-            }
+            badge.padding(.top, 8)
             Text(SetTarget(weight: set.weight, reps: set.reps, lastWeight: set.lastWeight, lastReps: set.lastReps,
                            assisted: entry.exercise?.isAssisted ?? false, timed: entry.isTimed).beatText)
                 .scaledFont(14)
@@ -1121,7 +1195,36 @@ struct LoggingView: View {
 
     // MARK: actions
 
+    /// Open a done set again to change it, keeping what it was for Undo.
+    private func reopen(_ set: SetEntry, entry: ExerciseEntry) {
+        guard let date = set.completedAt else { return }
+        let was = UnloggedSet(set: set, entry: entry, weight: set.weight, reps: set.reps, date: date,
+                              later: entry.sortedSets.filter { $0.completedAt == nil && $0.index > set.index }.map { (set: $0, weight: $0.weight) })
+        Store.reopen(set, context: context)
+        unlogged = was
+    }
+
+    /// Undo: the set is logged again at its first time, and the sets after it get their weights back.
+    private func putBack(_ item: UnloggedSet, history: History) {
+        unlogged = nil
+        // Already logged again, here or on the Watch.
+        guard item.set.completedAt == nil else { return }
+        item.set.weight = item.weight
+        item.set.reps = item.reps
+        Store.complete(item.set, in: item.entry, history: history, context: context, at: item.date)
+        for later in item.later where later.set.completedAt == nil { later.set.weight = later.weight }
+        context.saveOrReport()
+        Haptics.tap()
+    }
+
+    private func remove(_ set: SetEntry, from entry: ExerciseEntry) {
+        unlogged = nil
+        withAnimation(.easeInOut(duration: 0.2)) { Store.removeSet(set, from: entry, context: context) }
+        Haptics.tap()
+    }
+
     private func log(_ set: SetEntry, entry: ExerciseEntry, history: History) {
+        unlogged = nil
         let kind = Store.complete(set, in: entry, history: history, context: context)
         guard !context.hasChanges else { return }
         if let kind {
@@ -1169,6 +1272,7 @@ struct LoggingView: View {
     private func remove(_ entry: ExerciseEntry) {
         let entries = workout.sortedEntries
         let at = entries.firstIndex { $0.id == entry.id } ?? index
+        unlogged = nil
         withAnimation {
             Store.remove(entry, from: workout, context: context)
             // Stay on the exercise that slid into its place, or the new last one.
@@ -1264,6 +1368,10 @@ struct RestBar: View {
             .buttonStyle(SmallChipStyle(fill: Theme.line))
             .accessibilityLabel("Add 15 seconds of rest")
         if !exercises.isEmpty { setRest }
+        // For when you are ready before the countdown is.
+        Button("End rest") { rest.stop() }
+            .buttonStyle(SmallChipStyle(fill: Theme.voltDim, foreground: Theme.volt))
+            .accessibilityIdentifier("endRest")
     }
 
     /// "Rest after Bench press", or both names for a superset.
@@ -1281,11 +1389,7 @@ struct RestBar: View {
     /// Pick how long to rest after this exercise. The time is remembered for it, so next time it starts there.
     private var setRest: some View {
         Menu {
-            // The actions come first and the list is short, so everything fits above the rest bar without scrolling.
-            // Ends the rest early, for when you are ready before the countdown is.
-            Button { rest.stop() } label: {
-                Label("End rest now", systemImage: "forward.end")
-            }
+            // The list is short, so everything fits above the rest bar without scrolling.
             if hasCustom {
                 Button { choose(0) } label: {
                     Label("Use the usual rest", systemImage: "arrow.uturn.backward")
@@ -1303,12 +1407,12 @@ struct RestBar: View {
                 }
             }
         } label: {
-            Label("Set rest", systemImage: "timer")
+            Text("Set rest")
                 .modifier(SmallChipLook(fill: Theme.line))
         }
         .menuOrder(.fixed)
         .accessibilityLabel("Set rest time for \(subject)")
-        .accessibilityHint("Currently \(RestSetting.label(length)). Also lets you end this rest now.")
+        .accessibilityHint("Currently \(RestSetting.label(length)).")
         .accessibilityIdentifier("setRest")
     }
 
@@ -1502,6 +1606,25 @@ struct TypeWeightAlert: ViewModifier {
             Button("Cancel", role: .cancel) { draft = "" }
         } message: { _ in
             Text("In \(Units.spoken). 0 means body weight only.")
+        }
+    }
+}
+
+/// Your own note for an exercise. Unlike machine settings, it shows at every gym.
+private struct ExerciseNoteAlert: ViewModifier {
+    @Binding var exercise: ExerciseDef?
+    @Binding var draft: String
+    @Environment(\.modelContext) private var context
+
+    func body(content: Content) -> some View {
+        content.alert("Your note", isPresented: Binding(get: { exercise != nil }, set: { if !$0 { exercise = nil } }),
+                      presenting: exercise) { exercise in
+            TextField("Elbows in, pause at the bottom", text: $draft)
+                .accessibilityIdentifier("exerciseNoteField")
+            Button("Save") { Store.setNote(draft, for: exercise.id, context: context) }
+            Button("Cancel", role: .cancel) {}
+        } message: { exercise in
+            Text("Shows every time you do \(exercise.name), at any gym. Leave it empty to remove it.")
         }
     }
 }

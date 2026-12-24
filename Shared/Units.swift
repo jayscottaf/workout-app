@@ -30,6 +30,12 @@ enum Units {
         unit == .kg ? pounds / lbPerKg : pounds
     }
 
+    /// "5.5 miles", or "8.9 km" for people using kilograms. `short` says "mi".
+    static func distance(miles: Double, short: Bool = false, in unit: WeightUnit = current) -> String {
+        let value = String(format: "%.1f", unit == .kg ? miles * 1.609344 : miles)
+        return "\(value) \(unit == .kg ? "km" : short ? "mi" : "miles")"
+    }
+
     /// A weight in the unit shown, back to pounds for saving.
     static func pounds(_ value: Double, from unit: WeightUnit = current) -> Double {
         unit == .kg ? value * lbPerKg : value

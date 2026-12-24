@@ -10,17 +10,6 @@ struct MuscleWork: Equatable {
     var helperSets: Int
 }
 
-/// A muscle with no main sets yet this week, and something to train it with here.
-struct MissedMuscle {
-    var muscle: Muscle
-    /// Set when the muscle was trained but one part of it was not, for example "Upper" chest.
-    var part: String? = nil
-    var suggestion: ExerciseDef?
-
-    /// "Hamstrings", or "Upper chest".
-    var title: String { part.map { MuscleParts.label($0, of: muscle) } ?? muscle.title }
-}
-
 enum MuscleMap {
     /// The main muscles of these exercises, in workout order, without repeats.
     static func targets(_ exerciseIDs: [String]) -> [Muscle] {
@@ -69,43 +58,6 @@ enum MuscleMap {
                 for helper in Set(exercise.secondary) where helper != exercise.muscle {
                     result[helper, default: 0] += count * helperCredit
                 }
-            }
-        }
-        return result
-    }
-
-    /// Muscles with less than one set's worth this week (abs left out: they have their own reminder),
-    /// each with an exercise this gym can do, preferring one you have done before.
-    static func missedThisWeek(history: History, gym: GymInfo?, now: Date = Date(), calendar: Calendar = .current) -> [MissedMuscle] {
-        let done = weeklySets(history.workouts, weekOf: now, calendar: calendar)
-        let parts = weeklyPartSets(history.workouts, weekOf: now, calendar: calendar)
-        var result: [MissedMuscle] = []
-        for muscle in Muscle.allCases where muscle != .abs {
-            // Counts as hit with at least one set's worth: one main set, or two helping sets.
-            if (done[muscle] ?? 0) < 1 {
-                result.append(MissedMuscle(muscle: muscle, suggestion: pick(gym: gym, history: history) { $0.muscle == muscle }))
-                continue
-            }
-            // Trained, but a key part of it was not (for example no incline work for the upper chest).
-            for part in MuscleParts.parts(of: muscle) where MuscleParts.isKey(part, of: muscle) {
-                guard (parts[MusclePart(muscle: muscle, name: part)] ?? 0) == 0 else { continue }
-                let suggestion = pick(gym: gym, history: history) {
-                    MuscleParts.parts(for: $0).contains(MusclePart(muscle: muscle, name: part))
-                }
-                result.append(MissedMuscle(muscle: muscle, part: part, suggestion: suggestion))
-            }
-        }
-        return result
-    }
-
-    /// Sets per muscle part in the week containing `date`.
-    static func weeklyPartSets(_ workouts: [WorkoutRecord], weekOf date: Date, calendar: Calendar = .current) -> [MusclePart: Int] {
-        guard let week = calendar.dateInterval(of: .weekOfYear, for: date) else { return [:] }
-        var result: [MusclePart: Int] = [:]
-        for workout in workouts where week.contains(workout.date) {
-            for entry in workout.entries {
-                guard let exercise = ExerciseCatalog.exercise(entry.exerciseID) else { continue }
-                for part in MuscleParts.parts(for: exercise) { result[part, default: 0] += entry.sets.count }
             }
         }
         return result
@@ -253,9 +205,6 @@ enum MuscleParts {
     }
 
     static func hasParts(_ muscle: Muscle) -> Bool { !parts(of: muscle).isEmpty }
-
-    /// Parts worth a reminder when missed. Lower chest is optional: only dips and decline presses target it.
-    static func isKey(_ part: String, of muscle: Muscle) -> Bool { !(muscle == .chest && part == "Lower") }
 
     /// "Upper chest", "Triceps long head", "Brachialis", "Side delts".
     static func label(_ part: String, of muscle: Muscle) -> String {

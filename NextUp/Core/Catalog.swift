@@ -462,6 +462,16 @@ enum Presets {
         ])
 
     static let all: [RoutinePreset] = [classic, pushPullLegs, upperLower, fullBody]
+
+    /// What a new lifter is offered for the days they plan to train. The days rotate, so this picks the split
+    /// that brings each muscle round about twice a week.
+    static func suggested(daysPerWeek days: Int) -> RoutinePreset {
+        switch days {
+        case ...3: return fullBody
+        case 4: return upperLower
+        default: return pushPullLegs
+        }
+    }
 }
 
 /// The routine in use: the days, in the order they rotate. Filled in from saved data when the app starts.

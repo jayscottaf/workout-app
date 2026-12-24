@@ -5,34 +5,32 @@ struct CardioActions: View {
     @State private var showing = false
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 8) {
             if health.loadFailed {
                 Text("Cardio could not load. Your original file is preserved. Reopen Next Up to retry.")
                     .foregroundStyle(Theme.amber)
             }
             Button { showing = true } label: {
-                HStack {
+                HStack(spacing: 8) {
                     Image(systemName: health.journal.timer?.kind.symbol ?? "figure.run")
                     if let timer = health.journal.timer {
                         Text(timer.end == nil ? "View timer" : "Finish cardio")
-                        Spacer()
                         TimelineView(.periodic(from: .now, by: 1)) { tick in
                             Text(clock(timer.seconds(at: tick.date))).monospacedDigit()
                         }
                     } else {
                         Text("Log cardio")
-                        Spacer()
-                        Image(systemName: "plus")
                     }
                 }
-                .scaledFont(17, weight: .bold)
+                .scaledFont(15, weight: .bold)
                 .foregroundStyle(Theme.blue)
-                .padding(.horizontal, 16).frame(minHeight: 50)
-                .background(Theme.blueDim, in: RoundedRectangle(cornerRadius: 16))
+                .padding(.horizontal, 16).frame(minHeight: 44)
+                .background(Theme.blueDim, in: Capsule())
+                .contentShape(Capsule())
             }
             .buttonStyle(.plain).disabled(health.loadFailed).accessibilityIdentifier("logCardio")
-            if !health.cardio.isEmpty { CardioHistoryButton() }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .sheet(isPresented: $showing) { CardioSheet(timer: health.journal.timer) }
     }
 }

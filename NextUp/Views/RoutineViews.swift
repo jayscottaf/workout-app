@@ -3,6 +3,9 @@ import SwiftUI
 /// Your routine: which days you rotate through and what each day starts with.
 struct RoutineEditor: View {
     @ObservedObject private var routine = RoutineStore.shared
+    @AppStorage("weeklyGoal") private var weeklyGoal = 3
+    @AppStorage(CardioSetting.key) private var cardioCounts = true
+    @AppStorage("absEveryDays") private var absEveryDays = 3
     @State private var pending: RoutinePreset?
 
     var body: some View {
@@ -31,6 +34,18 @@ struct RoutineEditor: View {
             }
 
             Section {
+                Stepper("Weekly goal: \(weeklyGoal) workout\(weeklyGoal == 1 ? "" : "s")", value: $weeklyGoal, in: 1...7)
+                    .accessibilityIdentifier("weeklyGoal")
+                Toggle("Cardio counts toward the goal", isOn: $cardioCounts)
+                    .accessibilityIdentifier("cardioCounts")
+                Stepper("Offer abs every \(absEveryDays) day\(absEveryDays == 1 ? "" : "s")", value: $absEveryDays, in: 1...14)
+            } header: {
+                Text("How often")
+            } footer: {
+                Text("Your streak counts weeks where you reach the goal. With cardio counting, each day with cardio counts as one workout.")
+            }
+
+            Section {
                 ForEach(Presets.all) { preset in
                     Button {
                         pending = preset
@@ -47,6 +62,10 @@ struct RoutineEditor: View {
                         }
                     }
                     .accessibilityIdentifier("preset-\(preset.id)")
+                }
+                if let earlier = routine.earlierDays {
+                    Button("Bring back this iPhone's earlier days") { routine.restoreEarlier(earlier) }
+                        .accessibilityIdentifier("earlierDays")
                 }
             } header: {
                 Text("Ready-made routines")
@@ -94,6 +113,7 @@ struct RoutineSheet: View {
 /// One day: its name and the exercises it starts with.
 struct DayEditor: View {
     @Binding var day: DayType
+    @Environment(\.modelContext) private var context
     @State private var adding = false
     @AppStorage("keptPairs") private var keptPairs = ""
 
@@ -148,6 +168,12 @@ struct DayEditor: View {
         .navigationTitle(day.title.isEmpty ? "Day" : day.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .primaryAction) { EditButton() } }
+        // A routine arriving from iCloud waits until this day is closed, so it can't change under your fingers.
+        .onAppear { SettingsSync.paused = true }
+        .onDisappear {
+            SettingsSync.paused = false
+            SettingsSync.run(context)
+        }
         .sheet(isPresented: $adding) {
             AddExerciseSheet(gym: nil, excluded: Set(day.slots), current: day.slots) { exercise in
                 day.add(exercise.id)

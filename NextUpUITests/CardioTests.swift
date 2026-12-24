@@ -21,9 +21,15 @@ final class CardioTests: XCTestCase {
         }
         if app.toolbars.buttons["Done"].exists { app.toolbars.buttons["Done"].tap() }
         app.buttons["saveCardio"].tap()
+        // Today keeps one small button; the history lives on Progress.
+        XCTAssertTrue(log.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["cardioHistory"].exists)
+        app.tabBars.buttons["Progress"].tap()
         let history = app.buttons["cardioHistory"]
+        for _ in 0..<8 where !(history.exists && history.isHittable) { app.swipeUp() }
         XCTAssertTrue(history.waitForExistence(timeout: 5))
         XCTAssertTrue(history.label.contains("25:00") && history.label.contains("150 kcal"), history.label)
+        app.tabBars.buttons["Today"].tap()
         log.tap()
         app.buttons["startCardio"].tap()
         app.buttons["Close"].tap()
@@ -34,7 +40,9 @@ final class CardioTests: XCTestCase {
         XCTAssertTrue(stop.wait(for: \.isEnabled, toEqual: true, timeout: 5))
         stop.tap()
         app.buttons["saveCardio"].tap()
-        XCTAssertTrue(history.waitForExistence(timeout: 5))
+        XCTAssertTrue(log.waitForExistence(timeout: 5))
+        app.tabBars.buttons["Progress"].tap()
+        for _ in 0..<8 where !(history.exists && history.isHittable) { app.swipeUp() }
         history.tap()
         XCTAssertTrue(app.navigationBars["Cardio history"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == 'Next Up'")).count, 2)

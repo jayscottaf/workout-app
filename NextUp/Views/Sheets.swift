@@ -6,6 +6,8 @@ struct SwapSheet: View {
     let entry: ExerciseEntry
     let gym: Gym?
     let history: History
+    /// Exercises already in this workout, so a swap does not double one up.
+    var taken: Set<String> = []
     let choose: (ExerciseDef, Bool) -> Void
     @State private var remember = false
 
@@ -41,6 +43,11 @@ struct SwapSheet: View {
                     }
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("swapDuration")
+                }
+
+                if let current, let gym, entry.completedSets.isEmpty,
+                   let instead = Planner.replacement(whenMissing: current, gym: gym.info, history: history, excluding: taken) {
+                    missingButton(current, gym: gym, instead: instead)
                 }
 
                 if let alternative {
@@ -185,226 +192,33 @@ struct SwapSheet: View {
         .presentationDragIndicator(.visible)
         .presentationBackground(Theme.surface)
     }
-}
 
-
-/// Weekly goal, abs frequency, Apple Health and rep ranges.
-struct SettingsView: View {
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.modelContext) private var context
-    @EnvironmentObject private var health: HealthService
-    @Query private var prefs: [ExercisePrefs]
-    @AppStorage("weeklyGoal") private var weeklyGoal = 3
-    @AppStorage(CardioSetting.key) private var cardioCounts = true
-    @AppStorage("absEveryDays") private var absEveryDays = 3
-    @AppStorage(RestSetting.key) private var restSeconds = 0
-    @AppStorage(Units.key) private var unitRaw = WeightUnit.lb.rawValue
-
-    @AppStorage("keptPairs") private var keptPairs = ""
-    @AppStorage(CoachSetting.enabledKey) private var coachEnabled = false
-    @AppStorage(CoachSetting.timeKey) private var coachMinute = CoachSetting.defaultTime
-    @AppStorage(AICoach.settingKey) private var coachVerdict = true
-    @State private var coachBlocked = false
-    @Query(sort: \Workout.startedAt, order: .reverse) private var workouts: [Workout]
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Stepper("Weekly goal: \(weeklyGoal) workout\(weeklyGoal == 1 ? "" : "s")", value: $weeklyGoal, in: 1...7)
-                    Toggle("Cardio counts toward the goal", isOn: $cardioCounts)
-                        .accessibilityIdentifier("cardioCounts")
-                    Stepper("Offer abs every \(absEveryDays) day\(absEveryDays == 1 ? "" : "s")", value: $absEveryDays, in: 1...14)
-                    NavigationLink("Days and exercises") { RoutineEditor() }
-                        .accessibilityIdentifier("routine")
-                } header: {
-                    Text("Routine")
-                } footer: {
-                    Text("Days and exercises is where you rename days, add or remove them, change what each one starts with, or switch to a ready-made routine. Your streak counts weeks where you reach the weekly goal, not individual days. With cardio counting, each day with cardio logged here or imported from Apple Health counts as one workout.")
+    /// Nobody lists a gym's machines by hand. When a suggested one isn't there, this swaps it and stops suggesting it here.
+    private func missingButton(_ current: ExerciseDef, gym: Gym, instead: ExerciseDef) -> some View {
+        Button {
+            Store.setHas(current.equipmentType, false, gym: gym, context: context)
+            // For today: from now on the routine finds the closest thing this gym has by itself.
+            choose(instead, false)
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("My gym doesn't have this").scaledFont(16, weight: .bold)
+                    Text("Switches to \(instead.name) and stops suggesting \(current.equipmentType.name.lowercased()) at \(gym.name).")
+                        .scaledFont(13)
+                        .foregroundStyle(Theme.muted)
                 }
-
-                Section {
-                    Stepper {
-                        Text("Rest between sets: \(RestSetting.label(restSeconds))")
-                    } onIncrement: {
-                        restSeconds = RestSetting.step(restSeconds, by: 1)
-                    } onDecrement: {
-                        restSeconds = RestSetting.step(restSeconds, by: -1)
-                    }
-                    .accessibilityIdentifier("restSetting")
-                } header: {
-                    Text("Rest timer")
-                } footer: {
-                    Text((restSeconds == 0
-                         ? "Automatic: 2:00 after big lifts like presses and squats, 1:15 after smaller ones, 1:00 in the 20 minute version."
-                         : "Every rest countdown starts at \(RestSetting.label(restSeconds)).")
-                         + " To give one exercise its own rest, tap Set rest on the timer during a workout. That exercise keeps its time from then on.")
-                }
-
-                coachSection
-
-                Section {
-                    Picker("Weights in", selection: Binding(
-                        get: { WeightUnit(rawValue: unitRaw) ?? .lb },
-                        set: { unit in
-                            Store.switchUnit(to: unit, context: context)
-                            unitRaw = unit.rawValue
-                            WatchLink.shared.push()
-                        })) {
-                        Text("Pounds (lb)").tag(WeightUnit.lb)
-                        Text("Kilograms (kg)").tag(WeightUnit.kg)
-                    }
-                    .accessibilityIdentifier("weightUnit")
-                } header: {
-                    Text("Units")
-                } footer: {
-                    Text("Changes how weights are shown and typed, the plates you load (20 kg bar and kilogram plates) and the weight steps (5 lb becomes 2.5 kg). Your logged workouts are not changed.")
-                }
-
-                Section {
-                    StartingLoadPicker()
-                } header: {
-                    Text("Starting weights")
-                } footer: {
-                    Text("Only used for your first set on an unfamiliar exercise or machine. Your own history takes over after that.")
-                }
-
-                Section {
-                    if health.access == .nothingOn {
-                        Label("No Health data found", systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(Theme.amber)
-                            .accessibilityIdentifier("healthNothingOn")
-                        Text("Workout saving is off. We found no cardio or body weight. If you expected data, check access in Health.")
-                            .font(.subheadline)
-                        HealthFixSteps()
-                    } else if health.connected {
-                        Label("Connected", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.volt)
-                        LabeledContent("Body weight", value: health.bodyWeight.map { Fmt.lb($0) } ?? "None found")
-                        LabeledContent("Cardio workouts",
-                                       value: health.imported.isEmpty ? "None found" : "\(health.imported.count) found")
-                        LabeledContent("Saves your lifting", value: health.savingAllowed ? "On" : "Off")
-                        NavigationLink("Change what Next Up can use") {
-                            Form { Section { HealthFixSteps() } footer: {
-                                Text("Apple doesn't tell apps which reading switches are on. If body weight or cardio says None found but you have some in Health, switch that type on for Next Up.")
-                            } }
-                            .navigationTitle("Apple Health")
-                        }
-                        .accessibilityIdentifier("healthChange")
-                    } else if health.isAvailable {
-                        Button("Connect Apple Health") { Task { await health.connect() } }
-                    } else {
-                        Text("Apple Health is not available on this device.")
-                    }
-                    if let error = health.lastError {
-                        Text(error).font(.footnote).foregroundStyle(.secondary)
-                    }
-                } header: {
-                    Text("Apple Health")
-                } footer: {
-                    Text("Reads your cardio workouts (runs, walks, rides, elliptical, stairs, hikes and more) and body weight. Saves lifting sessions and any cardio you choose to share.")
-                }
-
-                Section {
-                    ForEach(MuscleGroup.allCases, id: \.self) { group in
-                        NavigationLink(group.title) { RepRangeList(group: group) }
-                    }
-                    NavigationLink("Your exercises and machines") { CustomList() }
-                        .accessibilityIdentifier("customList")
-                } header: {
-                    Text("Rep ranges")
-                } footer: {
-                    Text("Each exercise has a rep range. Reach the top number on every set and the app suggests the next weight up. Exercises and machines that are not on the built-in list can be added under Your exercises and machines.")
-                }
-
-                if !keptPairs.isEmpty {
-                    Section {
-                        Button("Show hidden warnings again") { keptPairs = "" }
-                            .accessibilityIdentifier("resetKeptPairs")
-                    } footer: {
-                        let count = Overlap.keptPairs(keptPairs).count
-                        Text("You chose Keep both for \(count) \(count == 1 ? "pair" : "pairs") of exercises that do the same job, so the app stopped pointing them out.")
-                    }
-                }
-
-                ExportSection()
-
-                Section {
-                    LabeledContent("Version", value: Self.versionText)
-                        .accessibilityIdentifier("appVersion")
-                    Link("Privacy policy", destination: Self.privacyPolicyURL)
-                        .accessibilityIdentifier("privacyPolicy")
-                }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Image(systemName: "mappin.slash").foregroundStyle(Theme.volt)
             }
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
+            .contentShape(Rectangle())
         }
-    }
-}
-
-extension SettingsView {
-    @ViewBuilder
-    var coachSection: some View {
-        Section {
-            if AICoach.isAvailable {
-                Toggle("Verdict after each workout", isOn: $coachVerdict)
-                    .accessibilityIdentifier("coachVerdictSetting")
-            }
-            Toggle("Coach nudges", isOn: Binding(
-                get: { coachEnabled },
-                set: { on in
-                    guard on else {
-                        CoachNotifications.shared.setEnabled(false)
-                        return
-                    }
-                    Task {
-                        let allowed = await CoachNotifications.shared.requestPermission()
-                        coachBlocked = !allowed
-                        CoachNotifications.shared.setEnabled(allowed)
-                        refreshCoach()
-                    }
-                }))
-                .accessibilityIdentifier("coachNudges")
-            if coachEnabled {
-                DatePicker("Time", selection: Binding(
-                    get: { Calendar.current.date(bySettingHour: coachMinute / 60, minute: coachMinute % 60, second: 0, of: Date()) ?? Date() },
-                    set: { date in
-                        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
-                        coachMinute = (parts.hour ?? 17) * 60 + (parts.minute ?? 30)
-                        refreshCoach()
-                    }), displayedComponents: .hourAndMinute)
-                Button("Send a sample now") {
-                    CoachNotifications.shared.sendSample(workouts: workouts, cardioDates: health.cardio.map(\.date))
-                }
-                .accessibilityIdentifier("coachSample")
-            }
-            if coachBlocked {
-                Text("Notifications are turned off for Next Up. Turn them on in the iPhone Settings app under Notifications, then try again.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-        } header: {
-            Text("Coach")
-        } footer: {
-            Text((AICoach.isAvailable ? "The verdict is a two-line take on each workout, one tip for next time, and a heads-up when your split misses a muscle. Apple Intelligence writes it on this iPhone from the app's own numbers; nothing is sent anywhere.\n\nNudges: a" : "A") + " short, encouraging note when you've gone a day or so longer than usual without training: a record to beat, how last time went, your streak, or a quick pep talk. At most one a day, at the time you pick. If a few go by without a workout, they space out and then stop until you train again. Everything stays on this iPhone.")
-        }
-    }
-
-    private func refreshCoach() {
-        CoachNotifications.shared.refresh(workouts: workouts, cardioDates: health.cardio.map(\.date))
-    }
-
-    /// The published privacy policy (a Google Site; the text is in docs/privacy.md). Also goes in App Store Connect.
-    static let privacyPolicyURL = URL(string: "https://sites.google.com/view/next-up-privacy-policy")!
-
-    /// "1.0 (build 12)", matching the version and build TestFlight shows.
-    static var versionText: String {
-        let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
-        let build = info?["CFBundleVersion"] as? String ?? "?"
-        return "\(version) (build \(build))"
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("gymMissing")
     }
 }
 

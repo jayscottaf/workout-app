@@ -40,22 +40,6 @@ final class MuscleTests: XCTestCase {
         XCTAssertEqual(MuscleMap.targets(["db_bench", "incline_db_press", "pushdown", "lateral_raise"]), [.chest, .triceps, .delts])
     }
 
-    func testMissedThisWeekSuggestsWhatTheGymHas() {
-        let now = Date()
-        let bench = EntryRecord(exerciseID: "db_bench", historyKey: "db_bench", slotID: nil,
-                                sets: [SetRecord(weight: 30, reps: 10)])
-        let history = History([WorkoutRecord(date: now, day: nil, gymID: nil, entries: [bench])])
-        let gym = GymInfo(id: UUID(), name: "Gym", equipment: [EquipmentInfo(id: UUID(), typeID: "legCurl", name: "Leg curl", increment: 10)])
-        let missed = MuscleMap.missedThisWeek(history: history, gym: gym, now: now)
-        XCTAssertFalse(missed.contains { $0.muscle == .chest && $0.part == nil })
-        XCTAssertFalse(missed.contains { $0.muscle == .abs })
-        XCTAssertEqual(missed.first { $0.muscle == .hamstrings }?.suggestion?.id, "leg_curl")
-        // Lats need a pulldown or bar this gym does not have.
-        let lats = missed.first { $0.muscle == .lats }
-        XCTAssertNotNil(lats)
-        XCTAssertNil(lats?.suggestion)
-    }
-
     func testKeptPairIsNotFlagged() {
         let raw = Overlap.keeping("db_row", "bb_row", in: "")
         let kept = Overlap.keptPairs(raw)
@@ -110,18 +94,6 @@ final class MuscleTests: XCTestCase {
         XCTAssertEqual(MuscleParts.label("Long head", of: .triceps), "Triceps long head")
     }
 
-    func testMissedPartWhenMuscleWasTrained() {
-        let now = Date()
-        let flat = EntryRecord(exerciseID: "db_bench", historyKey: "db_bench", slotID: nil, sets: [SetRecord(weight: 30, reps: 10)])
-        let history = History([WorkoutRecord(date: now, day: nil, gymID: nil, entries: [flat])])
-        let missed = MuscleMap.missedThisWeek(history: history, gym: nil, now: now)
-        let upper = missed.first { $0.muscle == .chest && $0.part == "Upper" }
-        XCTAssertEqual(upper?.title, "Upper chest")
-        XCTAssertNotNil(upper?.suggestion)
-        XCTAssertFalse(missed.contains { $0.muscle == .chest && $0.part == "Lower" })
-        XCTAssertFalse(missed.contains { $0.muscle == .chest && $0.part == "Middle" })
-    }
-
     func testHelperSetsCountHalf() {
         let now = Date()
         let deadlift = EntryRecord(exerciseID: "bb_deadlift", historyKey: "bb_deadlift", slotID: nil,
@@ -130,9 +102,6 @@ final class MuscleTests: XCTestCase {
         let sets = MuscleMap.weeklySets(history.workouts, weekOf: now)
         XCTAssertEqual(sets[.glutes], 4)
         XCTAssertEqual(sets[.lowerBack], 2)
-        let missed = MuscleMap.missedThisWeek(history: history, gym: nil, now: now)
-        XCTAssertFalse(missed.contains { $0.muscle == .lowerBack }, "4 deadlift sets count as 2 for the lower back")
-        XCTAssertTrue(missed.contains { $0.muscle == .chest })
     }
 
     func testRenamedMuscles() {

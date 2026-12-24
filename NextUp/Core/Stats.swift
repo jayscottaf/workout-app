@@ -258,7 +258,7 @@ struct MonthlyRecap {
         }
         if let topGroup { lines.append("Most-trained area: \(topGroup.title.lowercased()).") }
         if cardioSessions > 0 {
-            lines.append("Cardio: \(cardioSessions) session\(cardioSessions == 1 ? "" : "s"), \(String(format: "%.1f", cardioMiles)) miles.")
+            lines.append("Cardio: \(cardioSessions) session\(cardioSessions == 1 ? "" : "s")\(cardioMiles > 0 ? ", \(Units.distance(miles: cardioMiles))" : "").")
         }
         return lines
     }

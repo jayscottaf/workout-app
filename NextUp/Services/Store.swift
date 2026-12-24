@@ -37,6 +37,24 @@ enum Store {
         context.saveOrReport()
     }
 
+    static func note(for exerciseID: String, in prefs: [ExercisePrefs]) -> String {
+        prefs.first { $0.exerciseID == exerciseID && !$0.note.isEmpty }?.note ?? ""
+    }
+
+    static func setNote(_ text: String, for exerciseID: String, context: ModelContext) {
+        let note = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rows = ((try? context.fetch(FetchDescriptor<ExercisePrefs>())) ?? []).filter { $0.exerciseID == exerciseID }
+        // Two iPhones can each have made a row before they synced, so clear them all.
+        for row in rows { row.note = "" }
+        if let row = rows.first {
+            row.note = note
+        } else if !note.isEmpty {
+            // repLow 0: this row sets only the note, not a rep range.
+            context.insert(ExercisePrefs(exerciseID: exerciseID, repLow: 0, repHigh: 0, note: note))
+        }
+        context.saveOrReport()
+    }
+
     // MARK: starting and editing a workout
 
     @discardableResult
@@ -386,6 +404,14 @@ enum Store {
         context.saveOrReport()
     }
 
+    /// Take one set out of a workout in progress. An exercise always keeps one: remove the exercise instead.
+    static func removeSet(_ set: SetEntry, from entry: ExerciseEntry, context: ModelContext) {
+        guard entry.allSets.count > 1 else { return }
+        // Opening it first gives its record badge and the weights it set back to the sets that stay.
+        if set.completedAt != nil { reopen(set, context: context) }
+        remove(set, from: entry, context: context)
+    }
+
     // MARK: logging
 
     /// Confirm a set. Returns the kind of personal record it set, if any.
@@ -605,7 +631,29 @@ enum Store {
         } else {
             let gym = makeGym(name: "My gym", typeIDs: EquipmentCatalog.commonIDs, context: context)
             for item in gym.items { item.confirmed = false }
+            UserDefaults.standard.set(gym.id.uuidString, forKey: starterGymKey)
         }
+        context.saveOrReport()
+    }
+
+    static let starterGymKey = "starterGymID"
+
+    /// A new iPhone makes its own "My gym" before iCloud has brought yours. Once an older gym is here,
+    /// that untouched starter gym goes. Anything you did with it (a workout, a setting, a new name) keeps it.
+    static func removeExtraStarterGym(_ context: ModelContext, defaults: UserDefaults = .standard) {
+        guard let id = defaults.string(forKey: starterGymKey).flatMap(UUID.init(uuidString:)),
+              let gyms = try? context.fetch(FetchDescriptor<Gym>()),
+              let starter = gyms.first(where: { $0.id == id }),
+              gyms.contains(where: { $0.id != id && $0.createdAt < starter.createdAt }),
+              starter.name == "My gym",
+              starter.allEquipment.allSatisfy({ !$0.confirmed && $0.notes.isEmpty && $0.disabledAt == nil
+                  && $0.stackStart == nil && $0.barWeight == nil }) else { return }
+        let gymID: UUID? = id
+        guard let used = try? context.fetchCount(FetchDescriptor<Workout>(predicate: #Predicate { $0.gymID == gymID })), used == 0
+        else { return }
+        if defaults.string(forKey: "currentGymID") == id.uuidString { defaults.removeObject(forKey: "currentGymID") }
+        defaults.removeObject(forKey: starterGymKey)
+        context.delete(starter)
         context.saveOrReport()
     }
 

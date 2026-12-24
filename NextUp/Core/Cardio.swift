@@ -60,7 +60,7 @@ struct CardioItem: Identifiable, Codable, Equatable {
     var isRun: Bool { kind == .run }
 
     var title: String {
-        if let miles, miles > 0 { return "\(kind.title) · \(String(format: "%.1f", miles)) mi" }
+        if let miles, miles > 0 { return "\(kind.title) · \(Units.distance(miles: miles, short: true))" }
         return kind.title
     }
 

@@ -15,7 +15,7 @@ struct NextUpApp: App {
         // It is used for screenshots and UI tests and never touches real data.
         let demo = ProcessInfo.processInfo.arguments.contains("-demoData")
         let schema = Schema([Gym.self, Equipment.self, Workout.self, ExerciseEntry.self, SetEntry.self, ExercisePrefs.self,
-                             CustomEquipment.self, CustomExercise.self, CardioRecord.self])
+                             CustomEquipment.self, CustomExercise.self, CardioRecord.self, SavedSettings.self])
         // iCloud sync when the app is signed with its iCloud container (your builds); otherwise on this iPhone only.
         // Same file either way, so turning sync on or off never loses anything.
         let synced = ModelConfiguration(schema: schema, isStoredInMemoryOnly: demo, cloudKitDatabase: demo ? .none : .automatic)
@@ -103,6 +103,12 @@ struct RootView: View {
     @EnvironmentObject private var health: HealthService
     @Query(sort: \Workout.startedAt, order: .reverse) private var workouts: [Workout]
     @Query private var cardioRows: [CardioRecord]
+    // These can arrive from iCloud at any time.
+    @Query private var gyms: [Gym]
+    @Query private var customExercises: [CustomExercise]
+    @Query private var customMachines: [CustomEquipment]
+    @Query private var savedSettings: [SavedSettings]
+    @Environment(\.modelContext) private var context
     @State private var session: Workout?
     @State private var didResume = false
     @State private var tab = 0
@@ -151,6 +157,10 @@ struct RootView: View {
             if let id, session?.id == id { session = nil }
         }
         .onChange(of: watchSignature, initial: true) { _, _ in WatchLink.shared.push() }
+        .onChange(of: customSignature) { _, _ in Store.loadCustom(context) }
+        .onChange(of: gyms.count, initial: true) { _, _ in Store.removeExtraStarterGym(context) }
+        .onChange(of: savedSettings.map(\.updatedAt), initial: true) { _, _ in SettingsSync.run(context) }
+        .onReceive(SettingsSync.localChanges) { _ in SettingsSync.run(context) }
         // A workout started or finished, or new cardio from Apple Health: work out the coach nudges again.
         .onChange(of: coachSignature) { _, _ in refreshCoach() }
         .onChange(of: cardioRows.compactMap(\.item), initial: true) { _, rows in
@@ -161,9 +171,15 @@ struct RootView: View {
             if phase == .active {
                 Task { await health.refresh() }
                 WatchLink.shared.push()
+                SettingsSync.run(context)
             }
             if phase == .active || phase == .background { refreshCoach() }
         }
+    }
+
+    private var customSignature: [String] {
+        customExercises.map { "\($0.id)\($0.name)\($0.muscleRaw)\($0.equipmentID)\($0.repLow)\($0.repHigh)\($0.compound)\($0.retired)" }
+            + customMachines.map { "\($0.id)\($0.name)\($0.increment)\($0.retired)" }
     }
 
     private var coachSignature: String {

@@ -39,6 +39,8 @@ struct WorkoutBackup: Codable {
     }
     struct Preference: Codable {
         var id: String, low: Int, high: Int, rest: Int
+        // Absent in backups made before exercise notes.
+        var note: String?
     }
     struct Training: Codable {
         var id: UUID, start: Date, end: Date?, day: String?, title: String, quick: Bool
@@ -88,7 +90,7 @@ struct WorkoutBackup: Codable {
                  low: $0.repLow, high: $0.repHigh, compound: $0.compound, retired: $0.retired, created: $0.createdAt)
         }
         prefs = try context.fetch(FetchDescriptor<ExercisePrefs>()).map {
-            Preference(id: $0.exerciseID, low: $0.repLow, high: $0.repHigh, rest: $0.restSeconds)
+            Preference(id: $0.exerciseID, low: $0.repLow, high: $0.repHigh, rest: $0.restSeconds, note: $0.note)
         }
         gyms = try context.fetch(FetchDescriptor<Gym>(sortBy: [SortDescriptor(\.createdAt)])).map { gym in
             Place(id: gym.id, name: gym.name, created: gym.createdAt, stations: gym.allEquipment.map {
@@ -207,7 +209,7 @@ struct WorkoutBackup: Codable {
             context.insert(item)
         }
         for p in prefs {
-            context.insert(ExercisePrefs(exerciseID: p.id, repLow: p.low, repHigh: p.high, restSeconds: p.rest))
+            context.insert(ExercisePrefs(exerciseID: p.id, repLow: p.low, repHigh: p.high, restSeconds: p.rest, note: p.note ?? ""))
         }
         var settings: [(Equipment, Station)] = []
         for g in gyms {

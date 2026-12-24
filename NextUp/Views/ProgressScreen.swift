@@ -22,7 +22,6 @@ struct ProgressScreen: View {
     /// Column widths for the weekly sets, growing with the text so names and numbers stay on one line.
     @ScaledMetric(relativeTo: .body) private var muscleWidth: CGFloat = 72
     @ScaledMetric(relativeTo: .body) private var setsWidth: CGFloat = 32
-    @ScaledMetric(relativeTo: .body) private var missedWidth: CGFloat = 112
     /// Room one date needs under the strength chart, growing with the text.
     @ScaledMetric(relativeTo: .body) private var dateLabelWidth: CGFloat = 38
     @ScaledMetric(relativeTo: .body) private var dateLabelHeight: CGFloat = 16
@@ -32,7 +31,6 @@ struct ProgressScreen: View {
     @EnvironmentObject private var health: HealthService
     @Query(sort: \Workout.startedAt, order: .reverse) private var workouts: [Workout]
     @Query(sort: \Gym.createdAt) private var gyms: [Gym]
-    @AppStorage("currentGymID") private var currentGymID = ""
     @State private var selectedKey: String?
     @State private var month = Date()
     @State private var opened: Workout?
@@ -61,11 +59,10 @@ struct ProgressScreen: View {
                 } else {
                     strengthCard(finished: finished, history: history)
                     volumeCard(history: history)
-                    missedCard(history: history)
                     recordsCard(finished: finished)
                 }
-                if !health.cardio.isEmpty { CardioHistoryButton() }
                 calendarCard(finished: finished)
+                if !health.cardio.isEmpty { CardioHistoryButton() }
                 RecapCard(month: month)
                 if let weight = health.bodyWeight {
                     let row = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
@@ -284,7 +281,7 @@ struct ProgressScreen: View {
             VStack(spacing: 8) {
                 ForEach(groups, id: \.self) { group in
                     let count = sets[group] ?? 0
-                    let name = Text(group.title).scaledFont(13).lineLimit(1)
+                    let name = Text(group.title).scaledFont(13).foregroundStyle(count == 0 ? Theme.muted : Theme.text).lineLimit(1)
                     let number = Text(Self.setsNumber(count)).scaledFont(13).monospacedDigit().foregroundStyle(Theme.muted).lineLimit(1)
                     Group {
                         if dynamicTypeSize.isAccessibilitySize {
@@ -302,7 +299,7 @@ struct ProgressScreen: View {
                         }
                     }
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(group.title): \(Self.setsNumber(count)) sets")
+                    .accessibilityLabel(count == 0 ? "\(group.title): no sets yet this week" : "\(group.title): \(Self.setsNumber(count)) sets")
                 }
             }
         }
@@ -312,69 +309,17 @@ struct ProgressScreen: View {
     private func volumeBar(_ count: Double, top: Double) -> some View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
-                Capsule().fill(Theme.line)
+                // Nothing yet this week: only an outline, so what is left to train stands out without a warning.
+                if count == 0 {
+                    Capsule().strokeBorder(Theme.line, lineWidth: 1.5)
+                } else {
+                    Capsule().fill(Theme.line)
+                }
                 Capsule().fill(Theme.volt)
                     .frame(width: count == 0 ? 0 : max(8, proxy.size.width * count / top))
             }
         }
         .frame(height: 8)
-    }
-
-    /// Muscles with no main sets yet this week, longest since trained first, with an exercise this gym has.
-    @ViewBuilder
-    private func missedCard(history: History) -> some View {
-        let gym = gyms.first { $0.id.uuidString == currentGymID } ?? gyms.first
-        let lastTrained = history.lastTrained()
-        let missed = MuscleMap.missedThisWeek(history: history, gym: gym?.info).sorted {
-            (lastTrained[$0.muscle] ?? .distantPast) < (lastTrained[$1.muscle] ?? .distantPast)
-        }
-        if !missed.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                CapsLabel("Still to hit this week")
-                FlowLayout(spacing: 6) {
-                    ForEach(missed, id: \.title) { item in
-                        Text(item.title)
-                            .scaledFont(13, weight: .semibold)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .overlay(Capsule().strokeBorder(Theme.line, lineWidth: 1))
-                    }
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("No sets yet this week for " + missed.map { $0.title.lowercased() }.joined(separator: ", "))
-                let ideas = missed.filter { $0.suggestion != nil }.prefix(3)
-                if !ideas.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(Array(ideas), id: \.title) { item in
-                            let name = Text(item.title).scaledFont(14).foregroundStyle(Theme.muted)
-                            let idea = Text("Try \(item.suggestion!.name)")
-                                .scaledFont(14, weight: .semibold)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Group {
-                                if dynamicTypeSize.isAccessibilitySize {
-                                    // No room side by side without splitting a word.
-                                    VStack(alignment: .leading, spacing: 2) { name; idea }
-                                } else {
-                                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                        name.frame(width: max(112, missedWidth), alignment: .leading)
-                                        idea
-                                        Spacer(minLength: 0)
-                                    }
-                                }
-                            }
-                            .accessibilityElement(children: .combine)
-                        }
-                    }
-                }
-                Text(gym.map { "Ideas use what \($0.name) has. Add one from the + button during a workout." }
-                     ?? "Add one from the + button during a workout.")
-                    .scaledFont(13)
-                    .foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .card()
-            .accessibilityIdentifier("stillToHit")
-        }
     }
 
     /// "3", or "4.5" when helper sets add a half.

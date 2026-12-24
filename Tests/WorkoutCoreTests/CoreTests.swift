@@ -384,6 +384,10 @@ final class StatsTests: XCTestCase {
         XCTAssertEqual(recap.bestGain?.name, "Dumbbell bench press")
         XCTAssertEqual(recap.lines.first, "You lifted 2 times for 6 sets in total.")
         XCTAssertTrue(recap.lines.contains("Cardio: 2 sessions, 5.5 miles."))
+        let before = Units.current
+        defer { Units.current = before }
+        Units.current = .kg
+        XCTAssertTrue(recap.lines.contains("Cardio: 2 sessions, 8.9 km."), "Kilograms go with kilometers")
     }
 }
 

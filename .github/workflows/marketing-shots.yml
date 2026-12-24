@@ -25,8 +25,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           WATCH_JOB: Mac availability
-          MAX_WAIT: 1 # temporary, to try the cancel path for real
-          POLL: 3
 
   shots:
     runs-on: macos-15-intel

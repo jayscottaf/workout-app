@@ -85,4 +85,17 @@ final class ReturnVisitTests: XCTestCase {
         let h = History([WorkoutRecord(date:now.addingTimeInterval(-86400),day:day,gymID:nil,entries:[EntryRecord(exerciseID:"machine_chest_press",historyKey:"machine_chest_press",slotID:nil,sets:[SetRecord(weight:80,reps:8)])])])
         XCTAssertEqual(Planner.plan(day:day,includeAbs:false,quick:false,gym:nil,history:h,now:now).first?.exercise.id,day.slots.first)
     }
+
+    func testProgressListsLatestLiftsFirst() {
+        func lift(_ key: String, _ minutes: Double?) -> LoggedLift {
+            LoggedLift(key: key, lastSet: minutes.map { now.addingTimeInterval($0 * 60) })
+        }
+        // Today: the curl is listed first but was done last. The row was also done last week, and appears once.
+        let today = [lift("curl", 40), lift("row", 10), lift("pulldown", 25)]
+        let lastWeek = [lift("bench", -10_000), lift("row", -9_990)]
+        XCTAssertEqual(LoggedLift.latestFirst([today, lastWeek]), ["curl", "pulldown", "row", "bench"])
+        // No usable times: later in the workout counts as more recent.
+        XCTAssertEqual(LoggedLift.latestFirst([[lift("a", nil), lift("b", nil)], []]), ["b", "a"])
+        XCTAssertTrue(LoggedLift.latestFirst([]).isEmpty)
+    }
 }

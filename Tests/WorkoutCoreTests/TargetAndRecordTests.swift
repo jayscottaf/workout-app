@@ -55,6 +55,42 @@ final class TargetAndRecordTests: XCTestCase {
         XCTAssertEqual(s.targets.map(\.weight), [25, 45])
     }
 
+    func testOneWeakSetDoesNotCutTheOthers() {
+        // No set at the top this time: only the 30s fell short twice.
+        let s = curl([session(3, [(25, 11), (25, 10), (30, 8)]), session(6, [(20, 15), (25, 11), (30, 8)])])
+        XCTAssertEqual(s.kind, .backOff)
+        XCTAssertEqual(s.targets.map(\.weight), [25, 25, 25])
+        XCTAssertEqual(s.targets.map(\.reps), [12, 11, 10])
+        XCTAssertTrue(s.explanation.contains("The set at 30 lb fell under 10 reps twice"), s.explanation)
+        let twice: [(Double, Int)] = [(20, 11), (25, 10), (30, 8)]
+        XCTAssertEqual(curl([session(3, twice), session(6, twice)]).targets.map(\.weight), [20, 25, 25])
+    }
+
+    func testASetThatWentUpIsProgress() {
+        let s = curl([session(3, [(25, 11), (25, 11), (30, 10)]), session(6, ladder), session(9, ladder)])
+        XCTAssertEqual(s.kind, .progress)
+        XCTAssertEqual(s.targets.map(\.weight), [25, 25, 30])
+        // The other two did the same three times running, so they hold. The first aims for one more.
+        XCTAssertEqual(s.targets.map(\.reps), [12, 11, 10])
+    }
+
+    func testALadderStuckOnEverySetHolds() {
+        let same: [(Double, Int)] = [(20, 11), (25, 11), (30, 10)]
+        let s = curl([session(3, same), session(6, same), session(9, same)])
+        XCTAssertEqual(s.kind, .hold)
+        XCTAssertEqual(s.targets.map(\.reps), [11, 11, 10])
+    }
+
+    func testEvenSetsAfterALadderAreNotAllCut() {
+        // 30 dropped to 25, which now falls short for the first time.
+        let s = curl([session(3, [(25, 11), (25, 10), (25, 9)]), session(6, [(25, 11), (25, 10), (30, 8)])])
+        XCTAssertEqual(s.kind, .progress)
+        XCTAssertEqual(s.targets.map(\.weight), [25, 25, 25])
+        // Even weights still wait for every set to reach the top.
+        let one = curl([session(3, [(25, 12), (25, 10), (25, 10)]), session(6, ladder)])
+        XCTAssertEqual(one.targets.map(\.weight), [25, 25, 25])
+    }
+
     // MARK: after a break
 
     func testShortBreakKeepsStrongSetsAndSmallDumbbells() {

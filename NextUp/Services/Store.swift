@@ -394,18 +394,7 @@ enum Store {
                          at date: Date = Date()) -> PRKind? {
         let previous = entry.completedSets.last { $0.index < set.index }?.weight
         set.completedAt = date
-        // Only compare against earlier sessions plus today's earlier sets, and only once there is a past to beat.
-        // One badge per exercise: a better set takes it from an earlier one.
-        let done = entry.completedSets
-        let kinds = Stats.entryKinds(done.map { SetRecord(weight: $0.weight, reps: $0.reps) },
-                                     past: history.allSets(for: entry.historyKey),
-                                     assisted: entry.exercise?.isAssisted == true, timed: entry.isTimed,
-                                     bodyweight: entry.isBodyweight)
-        var kind: PRKind?
-        for (item, found) in zip(done, kinds) {
-            if item.prKindRaw != found?.rawValue { item.prKindRaw = found?.rawValue }
-            if item.id == set.id { kind = found }
-        }
+        updateBadges(entry, history: history)
         // Carry manual adjustments only. A top set earns an optional step, never a forced increase.
         for next in entry.sortedSets where next.completedAt == nil && next.index > set.index {
             if let weight = Progression.weightToCarry(logged: set.weight, planned: set.targetWeight, previous: previous,
@@ -417,7 +406,20 @@ enum Store {
             UserDefaults.standard.removeObject(forKey: "assumed." + id.uuidString)
         }
         context.saveOrReport()
-        return kind
+        return set.prKindRaw.flatMap(PRKind.init(rawValue:))
+    }
+
+    /// Only compare against earlier sessions plus today's earlier sets, and only once there is a past to beat.
+    /// One badge per exercise: a better set takes it from an earlier one, and gives it back when it is un-checked.
+    private static func updateBadges(_ entry: ExerciseEntry, history: History) {
+        let done = entry.completedSets
+        let kinds = Stats.entryKinds(done.map { SetRecord(weight: $0.weight, reps: $0.reps) },
+                                     past: history.allSets(for: entry.historyKey),
+                                     assisted: entry.exercise?.isAssisted == true, timed: entry.isTimed,
+                                     bodyweight: entry.isBodyweight)
+        for (item, found) in zip(done, kinds) where item.prKindRaw != found?.rawValue {
+            item.prKindRaw = found?.rawValue
+        }
     }
 
     static func hasSavedSet(_ id: UUID, context: ModelContext) -> Bool {
@@ -449,8 +451,13 @@ enum Store {
         for next in set.entry?.sortedSets ?? [] where next.completedAt == nil && next.index > set.index && next.weight == set.weight {
             next.weight = next.targetWeight
         }
+        let hadBadge = set.prKindRaw != nil
         set.completedAt = nil
         set.prKindRaw = nil
+        if hadBadge, let entry = set.entry, let workout = entry.workout {
+            let prior = ((try? context.fetch(FetchDescriptor<Workout>())) ?? []).filter { $0.startedAt < workout.startedAt }
+            updateBadges(entry, history: history(prior))
+        }
         context.saveOrReport()
     }
 

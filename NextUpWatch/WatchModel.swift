@@ -342,7 +342,18 @@ final class WatchModel: NSObject, ObservableObject {
             let wanted = active.trackHealth && !alreadySaved(active)
             if tracker.isRunning {
                 if tracker.workoutID == nil {
-                    if wanted {
+                    let begin = max(active.startedAt, Date().addingTimeInterval(-4 * 3600))
+                    if wanted, active.reopenedAt != nil, let began = tracker.startedAt, began > begin.addingTimeInterval(30) {
+                        // Carried on after Finish, but the phone's copy came after recording began:
+                        // record from the start, or the shorter entry would replace the one already saved.
+                        Task {
+                            await tracker.end(at: Date(), save: false)
+                            if await tracker.start(at: begin), tracker.workoutID == nil {
+                                tracker.workoutID = active.id
+                                send(.tracking(workoutID: active.id))
+                            }
+                        }
+                    } else if wanted {
                         tracker.workoutID = active.id
                         send(.tracking(workoutID: active.id))
                     } else {

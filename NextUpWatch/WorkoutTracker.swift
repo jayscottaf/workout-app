@@ -18,6 +18,8 @@ final class WorkoutTracker: NSObject, ObservableObject {
     private var session: HKWorkoutSession?
     private var builder: HKLiveWorkoutBuilder?
     private var isStarting = false
+    /// When the running recording began.
+    var startedAt: Date? { builder?.startDate }
 
     @discardableResult
     func authorize() async -> Bool {

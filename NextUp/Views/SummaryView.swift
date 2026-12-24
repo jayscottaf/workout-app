@@ -507,6 +507,7 @@ struct SummaryView: View {
                         Text(set.weight > 0 ? "\(Fmt.weight(set.weight)) × \(set.reps)" : "\(set.reps) reps")
                             .scaledFont(18, weight: .heavy, design: .rounded)
                             .monospacedDigit()
+                            .fixedSize()
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 12)

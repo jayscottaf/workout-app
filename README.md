@@ -78,8 +78,8 @@ Each exercise has a rep range, for example 8 to 12.
 - **Normal day:** same weight as last time, aim for one more rep on each set.
 - **Top of the range on every set:** next time the weight goes up by one real step on that equipment
   (each piece of equipment has its own step size, set under Gyms).
-- **A different weight on each set:** each set is judged by itself, so one that reaches the top goes up without
-  waiting for the others.
+- **A different weight on each set:** each set is judged by itself, so one that reaches the top goes up, and one
+  that falls short twice in a row drops back, without the others.
 - **One session without progress:** nothing changes, try again.
 - **Two in a row without progress:** hold the weight and match last time. If reps fell below the bottom of the
   range, drop about 10% and rebuild.

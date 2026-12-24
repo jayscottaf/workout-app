@@ -20,16 +20,24 @@ enum PRKind: String, Codable {
 enum ChartLabels {
     /// Up to `most` of `positions` (ascending), evenly spread and at least `minimumGap` apart.
     /// Keeps the first and the last when two or more fit; when only one fits, the last.
-    static func spread(_ positions: [Int], minimumGap: Double, most: Int = 4) -> [Int] {
+    /// `place` is where a label is really drawn, for labels moved in from the edges.
+    static func spread(_ positions: [Int], minimumGap: Double, most: Int = 4,
+                       place: (Int) -> Double = { Double($0) }) -> [Int] {
         guard let last = positions.last else { return [] }
         var count = min(most, positions.count)
         while count > 1 {
             let step = Double(positions.count - 1) / Double(count - 1)
             let picked = (0..<count).map { positions[Int((Double($0) * step).rounded())] }
-            if zip(picked, picked.dropFirst()).allSatisfy({ Double($1 - $0) >= minimumGap }) { return picked }
+            if zip(picked, picked.dropFirst()).allSatisfy({ place($1) - place($0) >= minimumGap }) { return picked }
             count -= 1
         }
         return [last]
+    }
+
+    /// The middle of a label `width` wide under `x`, moved in so none of it leaves 0...`total`.
+    static func center(_ x: Double, width: Double, total: Double) -> Double {
+        guard total > width else { return total / 2 }
+        return min(max(x, width / 2), total - width / 2)
     }
 }
 

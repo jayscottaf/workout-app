@@ -528,6 +528,10 @@ final class WalkthroughTests: XCTestCase {
             shot("57-\(label)-chart-latest")
             picker.tap()
             let pulldown = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Lat pulldown'")).firstMatch
+            // At larger text the menu is longer than the screen.
+            for _ in 0..<6 where !(pulldown.exists && pulldown.isHittable) {
+                app.collectionViews.firstMatch.swipeUp()
+            }
             XCTAssertTrue(pulldown.waitForExistence(timeout: 5))
             pulldown.tap()
             XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Exercise shown: Lat pulldown'")).firstMatch.waitForExistence(timeout: 5))

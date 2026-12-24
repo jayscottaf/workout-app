@@ -112,4 +112,14 @@ final class ReturnVisitTests: XCTestCase {
         XCTAssertEqual(ChartLabels.spread([0], minimumGap: 2), [0])
         XCTAssertEqual(ChartLabels.spread([], minimumGap: 2), [])
     }
+
+    func testChartDatesStayUnderThePlot() {
+        // 40 wide on a 200 wide plot: the first and last move in, the rest stay under their session.
+        XCTAssertEqual(ChartLabels.center(5, width: 40, total: 200), 20)
+        XCTAssertEqual(ChartLabels.center(100, width: 40, total: 200), 100)
+        XCTAssertEqual(ChartLabels.center(195, width: 40, total: 200), 180)
+        // Moving in brings neighbors closer, so fewer fit. The newest always stays.
+        let place = { (i: Int) in ChartLabels.center(Double(i) * 50, width: 40, total: 200) }
+        XCTAssertEqual(ChartLabels.spread([0, 1, 3, 4], minimumGap: 45, place: place), [0, 4])
+    }
 }

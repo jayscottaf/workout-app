@@ -22,6 +22,13 @@ struct ProgressScreen: View {
     /// Column widths for the weekly sets, growing with the text so names and numbers stay on one line.
     @ScaledMetric(relativeTo: .body) private var muscleWidth: CGFloat = 72
     @ScaledMetric(relativeTo: .body) private var setsWidth: CGFloat = 32
+    /// Room one date and one weight need on the strength chart, growing with the text.
+    @ScaledMetric(relativeTo: .body) private var dateLabelWidth: CGFloat = 38
+    @ScaledMetric(relativeTo: .body) private var weightLabelWidth: CGFloat = 30
+    /// Measured once the chart is on screen; until then, the narrowest iPhone's.
+    @State private var chartWidth: CGFloat = 248
+    /// Empty space either side of the first and last session, in sessions.
+    private static let chartMargin = 0.6
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject private var health: HealthService
     @Query(sort: \Workout.startedAt, order: .reverse) private var workouts: [Workout]
@@ -130,7 +137,7 @@ struct ProgressScreen: View {
             let reps = sessions.first?.sets.first?.reps ?? 0
             let series = assisted ? Stats.assistanceSeries(sessions, reps: reps) : Stats.strengthSeries(sessions)
             let points = series.enumerated().map { StrengthPoint(index: $0.offset, date: $0.element.date, value: $0.element.value) }
-            let ticks = Self.dateTicks(points)
+            let ticks = dateTicks(points)
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top) {
                     CapsLabel(assisted ? "Help at \(reps) reps" : "Estimated strength")
@@ -172,14 +179,16 @@ struct ProgressScreen: View {
                         .symbolSize(28)
                 }
                 .chartYScale(domain: .automatic(includesZero: false))
-                .chartXScale(domain: -0.6...(Double(max(points.count - 1, 0)) + 0.6))
+                .chartXScale(domain: -Self.chartMargin...(Double(max(points.count - 1, 0)) + Self.chartMargin))
                 .chartXAxis {
-                    // One label per day, at that day's first session, so dates never repeat or overlap.
+                    // At most one label per day, at that day's first session, so dates never repeat or overlap.
                     AxisMarks(values: ticks) { value in
                         AxisGridLine().foregroundStyle(Theme.line)
                         AxisValueLabel(anchor: .top) {
                             if let i = value.as(Int.self), points.indices.contains(i) {
                                 Text(points[i].date.formatted(.dateTime.month(.abbreviated).day()))
+                                    .scaledFont(11)
+                                    .lineLimit(1)
                                     .foregroundStyle(Theme.muted)
                             }
                         }
@@ -192,6 +201,7 @@ struct ProgressScreen: View {
                     }
                 }
                 .frame(height: 140)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { chartWidth = $0 }
                 // Tap a point to open the workout it came from.
                 .chartOverlay { proxy in
                     GeometryReader { geometry in
@@ -227,8 +237,8 @@ struct ProgressScreen: View {
         return "level since \(since)"
     }
 
-    /// Indexes to label on the chart: the first session of each day, at most 4, spread out.
-    private static func dateTicks(_ points: [StrengthPoint]) -> [Int] {
+    /// Indexes to label on the chart: the first session of each day, as many as fit side by side at this text size.
+    private func dateTicks(_ points: [StrengthPoint]) -> [Int] {
         let calendar = Calendar.current
         var firsts: [Int] = []
         var lastDay: Date?
@@ -236,9 +246,10 @@ struct ProgressScreen: View {
             let day = calendar.startOfDay(for: point.date)
             if day != lastDay { firsts.append(point.index); lastDay = day }
         }
-        guard firsts.count > 4 else { return firsts }
-        let step = Double(firsts.count - 1) / 3
-        return (0...3).map { firsts[Int((Double($0) * step).rounded())] }
+        // The weight labels on the right take their own column; sessions share what is left.
+        let plot = max(chartWidth - max(30, weightLabelWidth), 1)
+        let perSession = plot / (Double(max(points.count - 1, 0)) + 2 * Self.chartMargin)
+        return ChartLabels.spread(firsts, minimumGap: (max(38, dateLabelWidth) + 10) / perSession)
     }
 
     // MARK: volume

@@ -98,4 +98,18 @@ final class ReturnVisitTests: XCTestCase {
         XCTAssertEqual(LoggedLift.latestFirst([[lift("a", nil), lift("b", nil)], []]), ["b", "a"])
         XCTAssertTrue(LoggedLift.latestFirst([]).isEmpty)
     }
+
+    func testChartDatesNeverCrowd() {
+        // Room for all, then too many to show, then larger text needing more sessions between dates.
+        XCTAssertEqual(ChartLabels.spread([0, 1, 2, 3], minimumGap: 0.9), [0, 1, 2, 3])
+        XCTAssertEqual(ChartLabels.spread(Array(0...6), minimumGap: 1), [0, 2, 4, 6])
+        XCTAssertEqual(ChartLabels.spread(Array(0...5), minimumGap: 1.2), [0, 3, 5])
+        XCTAssertEqual(ChartLabels.spread(Array(0...5), minimumGap: 4), [0, 5])
+        // Several sessions on the first day leave uneven gaps.
+        XCTAssertEqual(ChartLabels.spread([0, 4, 5], minimumGap: 2), [0, 5])
+        // One date at most: the newest.
+        XCTAssertEqual(ChartLabels.spread([0, 1], minimumGap: 2), [1])
+        XCTAssertEqual(ChartLabels.spread([0], minimumGap: 2), [0])
+        XCTAssertEqual(ChartLabels.spread([], minimumGap: 2), [])
+    }
 }

@@ -31,7 +31,7 @@ enum Demo {
             model.setSnapshot(snapshot)
         case "summary":
             model.setSnapshot(snapshot)
-            model.finished = FinishedInfo(workoutID: workout.id, title: workout.title, minutes: 42, sets: 18, records: 2,
+            model.finished = FinishedInfo(workoutID: workout.id, title: workout.title, endedAt: Date(), minutes: 42, sets: 18, records: 2,
                                           calories: 312, averageHeartRate: 121, savedToHealth: true)
         default:
             snapshot.active = workout

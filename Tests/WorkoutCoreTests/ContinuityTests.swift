@@ -59,6 +59,23 @@ final class ContinuityTests: XCTestCase {
         XCTAssertEqual(decoded.active?.entries.first?.timed, true)
     }
 
+    func testWatchSummaryGivesWayOnlyToAWorkoutUnderWaySinceThatFinish() throws {
+        let end = Date(timeIntervalSince1970: 1_000)
+        var workout = WatchWorkout(id: UUID(), title: "Back & biceps", startedAt: end.addingTimeInterval(-60), entries: [])
+        // An older copy, sent before the phone heard about Finish.
+        XCTAssertFalse(workout.isUnderWay(afterFinishing: workout.id, at: end))
+        // Carried on earlier, then finished again.
+        workout.reopenedAt = end.addingTimeInterval(-10)
+        XCTAssertFalse(workout.isUnderWay(afterFinishing: workout.id, at: end))
+        // Finished by accident, then Keep going on the phone.
+        workout.reopenedAt = end.addingTimeInterval(10)
+        let decoded = try XCTUnwrap(WatchWire.decode(WatchWorkout.self, from: WatchWire.encode(workout)))
+        XCTAssertTrue(decoded.isUnderWay(afterFinishing: workout.id, at: end))
+        // A different workout was started.
+        workout.reopenedAt = nil
+        XCTAssertTrue(workout.isUnderWay(afterFinishing: UUID(), at: end))
+    }
+
     func testWatchCanReadAnOlderEntryWithoutSetup() throws {
         let legacy = WatchEntry(id: UUID(), name: "Row", restSeconds: 60, increment: 5, isBodyweight: false, sets: [])
         let decoded = try XCTUnwrap(WatchWire.decode(WatchEntry.self, from: WatchWire.encode(legacy)))

@@ -126,6 +126,10 @@ enum Progression {
         let weightless = last.topWeight == 0
         let days = daysBetween(last.date, now)
 
+        // What the text talks about: only sets in today's workout (a quick day has fewer).
+        let shown = min(setCount.map { max($0, 1) } ?? last.sets.count, last.sets.count)
+        func heaviest(_ targets: [SetTarget]) -> Double { targets.prefix(shown).map(\.weight).max() ?? 0 }
+
         // Layoff: ease back in.
         if days >= config.layoffDays {
             let targets = last.sets.map { set -> SetTarget in
@@ -142,16 +146,16 @@ enum Progression {
                 }
                 return SetTarget(weight: weight, reps: reps, lastWeight: set.weight, lastReps: set.reps)
             }
-            let kept = targets.filter { $0.weight == $0.lastWeight }.count
+            let kept = targets.prefix(shown).filter { $0.weight == $0.lastWeight }.count
             let text = weightless
                 ? "It has been \(days) days. Ease back in: match what you did last time."
-                : kept == targets.count
+                : kept == shown
                 ? "It has been \(days) days, so today keeps last time's \(assisted ? "assistance" : "weights") with no extra \(unit) to chase."
                 : kept > 0
                 ? "It has been \(days) days, so some sets start \(assisted ? "with more help" : "lighter") today. Sets that were strong last time, or where one step is a big change, stay the same."
                 : assisted
-                ? "It has been \(days) days, so today starts with a little more help, \(Fmt.lb(targets.map(\.weight).max() ?? 0)). You will be back quickly."
-                : "It has been \(days) days, so today starts about 10% lighter at \(Fmt.lb(targets.map(\.weight).max() ?? 0)). You will be back up quickly."
+                ? "It has been \(days) days, so today starts with a little more help, \(Fmt.lb(heaviest(targets))). You will be back quickly."
+                : "It has been \(days) days, so today starts about 10% lighter at \(Fmt.lb(heaviest(targets))). You will be back up quickly."
             return Suggestion(kind: .layoff, targets: targets, explanation: text)
         }
 
@@ -191,7 +195,7 @@ enum Progression {
             let targets = last.sets.map {
                 SetTarget(weight: harder($0.weight, steps: steps), reps: low, lastWeight: $0.weight, lastReps: $0.reps)
             }
-            let newTop = targets.map(\.weight).max() ?? 0
+            let newTop = heaviest(targets)
             let why = assisted
                 ? "You hit \(high) reps on every set last time, so today has less help: \(Fmt.lb(newTop))."
                 : steps > 1
@@ -207,8 +211,6 @@ enum Progression {
         // A different weight on each set (say 20, 25, 30), today or last time: judge each set against itself,
         // so one that reached the top goes up and one that fell short twice backs off without the others.
         if mixed || (sessions.count > 1 && Set(sessions[1].sets.map(\.weight)).count > 1) {
-            // What the text talks about: only sets in today's workout (a quick day has fewer).
-            let shown = min(setCount.map { max($0, 1) } ?? last.sets.count, last.sets.count)
             var up: [SetRecord] = [], down: [SetRecord] = [], stalled = 0
             let targets = last.sets.enumerated().map { index, set -> SetTarget in
                 // The same set in the sessions before, while it was on this weight.
@@ -268,9 +270,11 @@ enum Progression {
                     let weight = easier(set.weight, factor: config.backOffFactor)
                     return SetTarget(weight: weight, reps: clamp(set.reps + 2, low, high), lastWeight: set.weight, lastReps: set.reps)
                 }
-                let newTop = targets.map(\.weight).max() ?? 0
+                let newTop = heaviest(targets)
                 return Suggestion(kind: .backOff, targets: targets,
-                                  explanation: assisted
+                                  explanation: newTop == last.topWeight
+                                  ? "Two tough sessions in a row with reps under \(low). \(Fmt.lb(newTop)) is already the lightest step, so stay here and rebuild your \(unit)."
+                                  : assisted
                                   ? "Two tough sessions in a row at \(Fmt.lb(last.topWeight)), with reps under \(low). A little more help, \(Fmt.lb(newTop)), to rebuild, then less again."
                                   : "Two tough sessions in a row at \(Fmt.lb(last.topWeight)), with reps under \(low). Dropping to \(Fmt.lb(newTop)) to rebuild, then climbing again.")
             }
@@ -334,7 +338,6 @@ enum Progression {
         return weight
     }
 
-    /// The nearest real weight: a multiple of `increment`, or on a stack that starts at `start`, `start` plus a multiple.
     /// Weight for the sets still to come after one is logged mid-workout, or nil to leave them alone.
     /// Reaching the top of the rep range (not only going past it) means the weight is light enough
     /// to offer one optional step on the next set.
@@ -346,6 +349,7 @@ enum Progression {
         return roundTo(weight + increment, increment, start: start)
     }
 
+    /// The nearest real weight: a multiple of `increment`, or on a stack that starts at `start`, `start` plus a multiple.
     static func roundTo(_ value: Double, _ increment: Double, start: Double = 0) -> Double {
         StackGrid.nearest(value, step: increment, start: start)
     }

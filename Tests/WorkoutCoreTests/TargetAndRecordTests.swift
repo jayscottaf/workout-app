@@ -118,7 +118,19 @@ final class TargetAndRecordTests: XCTestCase {
         XCTAssertFalse(s.explanation.contains("30 lb"), s.explanation)
     }
 
+    func testAQuickDayNamesItsOwnHeaviestSet() {
+        func quick(_ days: Double, _ sets: [(Double, Int)]) -> Suggestion {
+            Progression.suggest(sessions: [session(days, sets)], range: 10...12, increment: 5,
+                                starterWeight: 20, bodyweight: false, setCount: 2, now: now)
+        }
+        XCTAssertTrue(quick(4, [(20, 12), (25, 12), (30, 12)]).explanation.contains("up to 30 lb"))
+        XCTAssertTrue(quick(30, [(20, 12), (25, 12), (30, 12)]).explanation.contains("lighter at 20 lb"))
+    }
+
     func testTheLightestWeightIsNotCalledLighter() {
+        let even = curl([session(3, [(5, 8), (5, 8)]), session(6, [(5, 8), (5, 8)])])
+        XCTAssertEqual(even.targets.map(\.weight), [5, 5])
+        XCTAssertTrue(even.explanation.contains("already the lightest"), even.explanation)
         let s = curl([session(3, [(5, 8), (10, 11)]), session(6, [(5, 8), (10, 10)])])
         XCTAssertEqual(s.targets.map(\.weight), [5, 10])
         XCTAssertFalse(s.explanation.contains("lighter"), s.explanation)

@@ -49,6 +49,45 @@ struct RecoveryChecks: View {
         let planned = later.weight
         Store.complete(first, in: entry, history: History([]), context: context)
         try check(later.weight == planned)
+        // Sets still to come follow the last weight logged, also after a set is corrected.
+        let second = entry.sortedSets[1], third = entry.sortedSets[2]
+        Store.reopen(first, context: context)
+        first.weight = planned + 15
+        Store.complete(first, in: entry, history: History([]), context: context)
+        try check(second.weight == planned + 15 && third.weight == planned + 15)
+        second.weight = planned + 30
+        Store.complete(second, in: entry, history: History([]), context: context)
+        try check(third.weight == planned + 30)
+        Store.reopen(second, context: context)
+        try check(third.weight == planned + 15)
+        Store.reopen(first, context: context)
+        first.weight = planned
+        second.weight = planned
+        Store.complete(first, in: entry, history: History([]), context: context)
+        try check(second.weight == planned && third.weight == planned)
+        // A better set takes the badge, and gives it back when it is un-checked.
+        let past = Store.start(plan: [plan], day: day, quick: false, gym: gym, context: context,
+                               startedAt: Date().addingTimeInterval(-86_400))
+        guard let earlier = past.sortedEntries.first, earlier.historyKey == entry.historyKey else { throw Failure.check(#line) }
+        earlier.sortedSets[0].weight = max(planned - 20, 5)
+        earlier.sortedSets[0].reps = 1
+        Store.complete(earlier.sortedSets[0], in: earlier, history: History([]), context: context)
+        try check(Store.finish(past, context: context, at: Date().addingTimeInterval(-80_000)))
+        let before = Store.history([past])
+        Store.reopen(first, context: context)
+        first.weight = planned + 15
+        Store.complete(first, in: entry, history: before, context: context)
+        try check(first.prKindRaw != nil)
+        second.weight = planned + 30
+        Store.complete(second, in: entry, history: before, context: context)
+        try check(first.prKindRaw == nil && second.prKindRaw != nil)
+        Store.reopen(second, context: context)
+        try check(first.prKindRaw != nil && second.prKindRaw == nil)
+        context.delete(past)
+        Store.reopen(first, context: context)
+        first.weight = planned
+        second.weight = planned
+        Store.complete(first, in: entry, history: History([]), context: context)
         try check(Store.finish(workout, context: context))
         let log = WatchLog(workoutID: workout.id, setID: later.id, weight: 70, reps: 9,
                            at: Date().addingTimeInterval(-10))

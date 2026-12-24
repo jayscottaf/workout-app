@@ -85,4 +85,41 @@ final class ReturnVisitTests: XCTestCase {
         let h = History([WorkoutRecord(date:now.addingTimeInterval(-86400),day:day,gymID:nil,entries:[EntryRecord(exerciseID:"machine_chest_press",historyKey:"machine_chest_press",slotID:nil,sets:[SetRecord(weight:80,reps:8)])])])
         XCTAssertEqual(Planner.plan(day:day,includeAbs:false,quick:false,gym:nil,history:h,now:now).first?.exercise.id,day.slots.first)
     }
+
+    func testProgressListsLatestLiftsFirst() {
+        func lift(_ key: String, _ minutes: Double?) -> LoggedLift {
+            LoggedLift(key: key, lastSet: minutes.map { now.addingTimeInterval($0 * 60) })
+        }
+        // Today: the curl is listed first but was done last. The row was also done last week, and appears once.
+        let today = [lift("curl", 40), lift("row", 10), lift("pulldown", 25)]
+        let lastWeek = [lift("bench", -10_000), lift("row", -9_990)]
+        XCTAssertEqual(LoggedLift.latestFirst([today, lastWeek]), ["curl", "pulldown", "row", "bench"])
+        // No usable times: later in the workout counts as more recent.
+        XCTAssertEqual(LoggedLift.latestFirst([[lift("a", nil), lift("b", nil)], []]), ["b", "a"])
+        XCTAssertTrue(LoggedLift.latestFirst([]).isEmpty)
+    }
+
+    func testChartDatesNeverCrowd() {
+        // Room for all, then too many to show, then larger text needing more sessions between dates.
+        XCTAssertEqual(ChartLabels.spread([0, 1, 2, 3], minimumGap: 0.9), [0, 1, 2, 3])
+        XCTAssertEqual(ChartLabels.spread(Array(0...6), minimumGap: 1), [0, 2, 4, 6])
+        XCTAssertEqual(ChartLabels.spread(Array(0...5), minimumGap: 1.2), [0, 3, 5])
+        XCTAssertEqual(ChartLabels.spread(Array(0...5), minimumGap: 4), [0, 5])
+        // Several sessions on the first day leave uneven gaps.
+        XCTAssertEqual(ChartLabels.spread([0, 4, 5], minimumGap: 2), [0, 5])
+        // One date at most: the newest.
+        XCTAssertEqual(ChartLabels.spread([0, 1], minimumGap: 2), [1])
+        XCTAssertEqual(ChartLabels.spread([0], minimumGap: 2), [0])
+        XCTAssertEqual(ChartLabels.spread([], minimumGap: 2), [])
+    }
+
+    func testChartDatesStayUnderThePlot() {
+        // 40 wide on a 200 wide plot: the first and last move in, the rest stay under their session.
+        XCTAssertEqual(ChartLabels.center(5, width: 40, total: 200), 20)
+        XCTAssertEqual(ChartLabels.center(100, width: 40, total: 200), 100)
+        XCTAssertEqual(ChartLabels.center(195, width: 40, total: 200), 180)
+        // Moving in brings neighbors closer, so fewer fit. The newest always stays.
+        let place = { (i: Int) in ChartLabels.center(Double(i) * 50, width: 40, total: 200) }
+        XCTAssertEqual(ChartLabels.spread([0, 1, 3, 4], minimumGap: 45, place: place), [0, 4])
+    }
 }

@@ -35,7 +35,7 @@ Apple Intelligence can reword the recap. The planner always supplies the next ta
 | During a workout | "Later" moves an exercise to the end when its machine is busy. Add any exercise (abs included), choose 2.5, 5 or 10 lb weight steps, and find other equipment without leaving the workout. Later, steps and Add also work on the Watch. |
 | Your own exercises and machines | Not on the list? "Create your own" under Add an exercise makes a new exercise (name, muscle, what it uses, rep range), and "Add a machine that is not listed" makes a new machine. Both then work like built-in ones: suggestions, records, swaps, per-gym equipment and the Watch. Manage them in Settings. |
 | 20-minute version | Use a shorter plan with two sets per move. Logged weights still guide the next visit. The full plan keeps its routine set counts and extras. |
-| Progress | Review strength, weekly volume and records. Assisted exercises chart the least help at matching reps. Timed holds track seconds. Neither adds to lifting volume. |
+| Progress | Review strength, weekly volume and records. The strength chart opens on the exercise you did last, and its list starts with your latest ones. Assisted exercises chart the least help at matching reps. Timed holds track seconds. Neither adds to lifting volume. |
 | Cardio | Today → Log cardio starts a timer or records a completed session with optional distance and active calories. No Watch or Health connection required. History is on Today and Progress. Completed Next Up entries use the private workout store and backup. Unfinished timers stay on the original iPhone. |
 | Apple Health | Optionally share individual cardio sessions. Reads cardio workouts (runs, walks, rides, elliptical, stairs, hikes and more) and body weight; cardio can count toward the weekly goal. Saves each lifting session as a strength workout. |
 | Streak | Counts weeks where you hit your weekly goal (default 3), not days. |
@@ -78,16 +78,22 @@ Each exercise has a rep range, for example 8 to 12.
 - **Normal day:** same weight as last time, aim for one more rep on each set.
 - **Top of the range on every set:** next time the weight goes up by one real step on that equipment
   (each piece of equipment has its own step size, set under Gyms).
+- **A different weight on each set:** each set is judged by itself, so one that reaches the top goes up, and one
+  that falls short twice in a row drops back, without the others.
 - **One session without progress:** nothing changes, try again.
 - **Two in a row without progress:** hold the weight and match last time. If reps fell below the bottom of the
   range, drop about 10% and rebuild.
-- **Two weeks or more away:** start about 10% lighter.
+- **Two to four weeks away:** start about 10% lighter, but keep the weight on sets that reached the top of the
+  range, or where one step would be a cut of more than 15% (small dumbbells).
+- **More than four weeks away:** start about 10% lighter.
+- **During the workout:** log a different weight than planned and the sets still to come follow the last one you logged.
 - **How it felt (optional):** every set marked easy at the top of the range jumps two steps; any set marked
-  failed holds the weight until every set is clean.
+  failed holds the weight until every set is clean. With a different weight on each set, this only changes that set.
 - **First time on a machine:** a light starting guess; whatever you log becomes the baseline.
 
-A set is a personal record when it is the heaviest weight, the most reps at that weight, or the best estimated
-strength so far on that same equipment. The first session never counts, because there is nothing to beat yet.
+A set is a personal record when it is the heaviest weight, the most reps at that heaviest weight, or the best estimated
+strength (sets of up to 12 reps) so far on that same equipment. Each exercise gets at most one a workout, on its best
+set. Body weight moves, holds and assisted machines keep their own rules. The first session never counts, because there is nothing to beat yet.
 
 ## Layout
 

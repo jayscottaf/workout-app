@@ -18,6 +18,8 @@ final class WorkoutTracker: NSObject, ObservableObject {
     private var session: HKWorkoutSession?
     private var builder: HKLiveWorkoutBuilder?
     private var isStarting = false
+    /// When the running recording began.
+    private(set) var startedAt: Date?
 
     @discardableResult
     func authorize() async -> Bool {
@@ -56,6 +58,7 @@ final class WorkoutTracker: NSObject, ObservableObject {
             try await builder.beginCollection(at: date)
             self.session = session
             self.builder = builder
+            startedAt = date
             workoutID = nil
             heartRate = nil
             averageHeartRate = nil

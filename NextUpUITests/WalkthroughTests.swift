@@ -462,6 +462,7 @@ final class WalkthroughTests: XCTestCase {
             app.buttons["startWorkout"].tap()
             XCTAssertTrue(app.buttons["logSet"].waitForExistence(timeout: 10))
             shot("52-\(label)-logging")
+            let done = app.staticTexts["currentExercise"].firstMatch.label
             let log = app.buttons["logSet"]
             func checkLogButton() {
                 XCTAssertTrue(log.isHittable, "Log set must be tappable without scrolling at \(label) size")
@@ -495,6 +496,46 @@ final class WalkthroughTests: XCTestCase {
             }
             sleep(1) // let the rest timer finish sliding away
             shot("54-\(label)-later-set")
+
+            // Progress opens on the exercise just done, not on the biggest or most frequent lift.
+            app.buttons["finishWorkout"].tap()
+            let confirm = app.buttons["Finish workout"]
+            if confirm.waitForExistence(timeout: 3) { confirm.tap() }
+            XCTAssertTrue(app.buttons["summaryDone"].waitForExistence(timeout: 10))
+            app.buttons["summaryDone"].tap()
+            app.tabBars.buttons["Progress"].tap()
+            let shown = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Exercise shown: '")).firstMatch
+            XCTAssertTrue(shown.waitForExistence(timeout: 10))
+            XCTAssertTrue(shown.label.hasPrefix("Exercise shown: \(done)"), "\(shown.label) should be \(done)")
+            shot("55-\(label)-progress")
+            app.swipeUp()
+            shot("56-\(label)-progress-sets")
+            app.terminate()
+        }
+    }
+
+    /// The strength chart's dates at larger text, on a lift with sessions close together. The rule is unit tested; this is to look at.
+    @MainActor
+    func testChartDatesAtLargerText() {
+        for (label, size) in [("xxl", "UICTContentSizeCategoryXXL"), ("large-text", "UICTContentSizeCategoryAccessibilityL")] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-demoData", "-UIPreferredContentSizeCategoryName", size]
+            app.launch()
+            XCTAssertTrue(app.tabBars.buttons["Progress"].waitForExistence(timeout: 30))
+            app.tabBars.buttons["Progress"].tap()
+            let picker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Exercise shown: '")).firstMatch
+            XCTAssertTrue(picker.waitForExistence(timeout: 10))
+            shot("57-\(label)-chart-latest")
+            picker.tap()
+            let pulldown = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Lat pulldown'")).firstMatch
+            // At larger text the menu is longer than the screen.
+            for _ in 0..<6 where !(pulldown.exists && pulldown.isHittable) {
+                app.collectionViews.firstMatch.swipeUp()
+            }
+            XCTAssertTrue(pulldown.waitForExistence(timeout: 5))
+            pulldown.tap()
+            XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Exercise shown: Lat pulldown'")).firstMatch.waitForExistence(timeout: 5))
+            shot("58-\(label)-chart-pulldown")
             app.terminate()
         }
     }

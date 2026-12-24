@@ -6,6 +6,7 @@ import WatchKit
 struct FinishedInfo: Equatable {
     var workoutID: UUID
     var title: String
+    var endedAt: Date
     var minutes: Int
     var sets: Int
     var records: Int
@@ -47,6 +48,9 @@ final class WatchModel: NSObject, ObservableObject {
         }
     }
     private static let savedKey = "savedWorkoutID"
+    private static let savedAtKey = "savedWorkoutAt"
+    /// The last time a workout was carried on that the phone was told this Watch is still recording.
+    private var claimedReopen: Date?
     private var session: WCSession? { WCSession.isSupported() ? WCSession.default : nil }
 
     func activate() {
@@ -133,11 +137,11 @@ final class WatchModel: NSObject, ObservableObject {
             let average = tracker.averageHeartRate
             if tracker.isRunning {
                 saved = await tracker.end(at: end, save: !logged.isEmpty)
-                if saved { UserDefaults.standard.set(active.id.uuidString, forKey: Self.savedKey) }
+                if saved { rememberSaved(active.id, endedAt: end) }
             }
             if !logged.isEmpty {
                 finished = FinishedInfo(
-                    workoutID: active.id, title: active.title,
+                    workoutID: active.id, title: active.title, endedAt: end,
                     minutes: max(1, Int((end.timeIntervalSince(active.startedAt) / 60).rounded())),
                     sets: logged.count, records: logged.filter(\.isRecord).count,
                     calories: saved || isDemo ? calories : nil, averageHeartRate: saved || isDemo ? average : nil,
@@ -305,27 +309,61 @@ final class WatchModel: NSObject, ObservableObject {
         snapshot = next
         if let shared = next.rest { rest.follow(shared) }
         if next.active != nil { isStarting = false }
+        closeOldSummary()
         syncTracking()
+    }
+
+    /// The summary would hide a workout that is under way: another one, or the same one carried on after Finish.
+    private func closeOldSummary() {
+        guard let done = finished, let active = snapshot?.active,
+              active.isUnderWay(afterFinishing: done.workoutID, at: done.endedAt) else { return }
+        finished = nil
     }
 
     // MARK: heart rate and Apple Health
 
+    /// This Watch saved the workout to Apple Health up to `endedAt`.
+    private func rememberSaved(_ id: UUID, endedAt: Date) {
+        UserDefaults.standard.set(id.uuidString, forKey: Self.savedKey)
+        UserDefaults.standard.set(endedAt, forKey: Self.savedAtKey)
+    }
+
+    /// True when this Watch already saved the workout and it has not been carried on since.
+    private func alreadySaved(_ active: WatchWorkout) -> Bool {
+        guard let id = UserDefaults.standard.string(forKey: Self.savedKey).flatMap(UUID.init(uuidString:)) else { return false }
+        let end = UserDefaults.standard.object(forKey: Self.savedAtKey) as? Date ?? .distantPast
+        return !active.isUnderWay(afterFinishing: id, at: end)
+    }
+
     /// Keep the heart-rate recording in step with the workout on the phone.
     func syncTracking() {
         guard !skipsHealth, !isFinishing, let snapshot else { return }
-        let savedID = UserDefaults.standard.string(forKey: Self.savedKey)
-
         if let active = snapshot.active {
-            let wanted = active.trackHealth && savedID != active.id.uuidString
+            let wanted = active.trackHealth && !alreadySaved(active)
             if tracker.isRunning {
                 if tracker.workoutID == nil {
-                    if wanted {
+                    let begin = max(active.startedAt, Date().addingTimeInterval(-4 * 3600))
+                    if wanted, active.reopenedAt != nil, let began = tracker.startedAt, began > begin.addingTimeInterval(30) {
+                        // Carried on after Finish, but the phone's copy came after recording began:
+                        // record from the start, or the shorter entry would replace the one already saved.
+                        // A new recording can need the app on screen: until then this one runs on, unclaimed.
+                        guard WKApplication.shared().applicationState == .active else { return }
+                        Task {
+                            await tracker.end(at: Date(), save: false)
+                            // Claimed from the state by then: it may have been finished in the meantime.
+                            if await tracker.start(at: begin) { syncTracking() }
+                        }
+                    } else if wanted {
                         tracker.workoutID = active.id
                         send(.tracking(workoutID: active.id))
                     } else {
                         // This workout already has a Health entry: do not record a second one.
                         Task { await tracker.end(at: Date(), save: false) }
                     }
+                } else if tracker.workoutID == active.id, let reopened = active.reopenedAt, claimedReopen != reopened {
+                    // Finished and carried on before this Watch noticed: it is still recording, so say so again.
+                    claimedReopen = reopened
+                    send(.tracking(workoutID: active.id))
                 }
             } else if wanted, WKApplication.shared().applicationState == .active {
                 // Started on the phone: pick it up here from when it began.
@@ -349,15 +387,17 @@ final class WatchModel: NSObject, ObservableObject {
                 Task {
                     let saved = await tracker.end(at: summary.endedAt, save: true)
                     if saved {
-                        UserDefaults.standard.set(id.uuidString, forKey: Self.savedKey)
+                        rememberSaved(id, endedAt: summary.endedAt)
                         send(.healthSaved(workoutID: id))
                     } else {
                         send(.healthFailed(workoutID: id))
                     }
-                    finished = FinishedInfo(workoutID: id, title: summary.title, minutes: summary.minutes,
+                    finished = FinishedInfo(workoutID: id, title: summary.title, endedAt: summary.endedAt, minutes: summary.minutes,
                                             sets: summary.sets, records: summary.records,
                                             calories: saved ? calories : nil, averageHeartRate: saved ? average : nil,
                                             savedToHealth: saved)
+                    // Carried on while this was being saved.
+                    closeOldSummary()
                 }
             } else {
                 Task { await tracker.end(at: Date(), save: false) }
@@ -374,9 +414,16 @@ final class WatchModel: NSObject, ObservableObject {
     /// The phone started a workout and opened this app to record it.
     func phoneStartedWorkout() {
         isStarting = true
+        let asked = Date()
         Task {
-            await tracker.start(at: Date())
             refresh()
+            // Give the phone's copy a moment: a workout carried on after Finish is recorded from its beginning.
+            for _ in 0..<20 where snapshot?.active == nil {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            let carriedOn = snapshot?.active.flatMap { $0.reopenedAt == nil ? nil : $0.startedAt }
+            await tracker.start(at: max(carriedOn ?? asked, asked.addingTimeInterval(-4 * 3600)))
+            syncTracking()
             // Give the phone a moment to answer before deciding there is no workout after all.
             try? await Task.sleep(for: .seconds(20))
             isStarting = false

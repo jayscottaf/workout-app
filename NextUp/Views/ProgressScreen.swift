@@ -13,14 +13,22 @@ private struct StrengthPoint: Identifiable {
 private struct LiftOption: Identifiable, Hashable {
     let id: String // history key
     let label: String
-    let sessions: Int
-    let compound: Bool
 }
 
 /// Records, estimated strength chart, weekly volume per muscle group, calendar and monthly recap.
 struct ProgressScreen: View {
     /// Redraws every weight when pounds or kilograms is changed in Settings.
     @AppStorage(Units.key) private var weightUnit = WeightUnit.lb.rawValue
+    /// Column widths for the weekly sets, growing with the text so names and numbers stay on one line.
+    @ScaledMetric(relativeTo: .body) private var muscleWidth: CGFloat = 72
+    @ScaledMetric(relativeTo: .body) private var setsWidth: CGFloat = 32
+    @ScaledMetric(relativeTo: .body) private var missedWidth: CGFloat = 112
+    /// Room one date needs under the strength chart, growing with the text.
+    @ScaledMetric(relativeTo: .body) private var dateLabelWidth: CGFloat = 38
+    @ScaledMetric(relativeTo: .body) private var dateLabelHeight: CGFloat = 16
+    /// Empty space either side of the first and last session, in sessions.
+    private static let chartMargin = 0.6
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject private var health: HealthService
     @Query(sort: \Workout.startedAt, order: .reverse) private var workouts: [Workout]
     @Query(sort: \Gym.createdAt) private var gyms: [Gym]
@@ -79,6 +87,8 @@ struct ProgressScreen: View {
             .padding(.bottom, 24)
         }
         .screen()
+        // A newly finished workout brings the chart back to the exercise you just did.
+        .onChange(of: finished.first?.id) { selectedKey = nil }
         .confirmationDialog("Which workout?", isPresented: Binding(
             get: { !dayChoices.isEmpty }, set: { if !$0 { dayChoices = [] } }), titleVisibility: .visible) {
             ForEach(dayChoices) { workout in
@@ -97,29 +107,26 @@ struct ProgressScreen: View {
 
     // MARK: strength
 
+    /// Weighted exercises, the one you did last first.
     private func liftOptions(_ finished: [Workout]) -> [LiftOption] {
-        var counts: [String: Int] = [:]
         var labels: [String: String] = [:]
-        var compound: [String: Bool] = [:]
+        var sessions: [[LoggedLift]] = []
         for workout in finished {
-            for entry in workout.allEntries where !entry.completedSets.isEmpty && !entry.isBodyweight {
-                counts[entry.historyKey, default: 0] += 1
-                compound[entry.historyKey] = entry.exercise?.compound ?? false
+            var lifts: [LoggedLift] = []
+            for entry in workout.sortedEntries where !entry.completedSets.isEmpty && !entry.isBodyweight {
+                lifts.append(LoggedLift(key: entry.historyKey, lastSet: entry.completedSets.compactMap(\.completedAt).max()))
                 if labels[entry.historyKey] == nil {
                     let onMachine = entry.historyKey.contains("@") && !workout.gymName.isEmpty
                     let machine = gyms.first(where: { $0.id == workout.gymID })?.allEquipment.first(where: { $0.id == entry.equipmentID })
                     let station = machine?.name ?? entry.equipmentName
-                    labels[entry.historyKey] = onMachine ? [entry.name, workout.gymName, station].filter { !$0.isEmpty }.joined(separator: " · ") : entry.name
+                    // A machine named after its exercise is not worth saying twice.
+                    let machineName = station.localizedCaseInsensitiveCompare(entry.name) == .orderedSame ? "" : station
+                    labels[entry.historyKey] = onMachine ? [entry.name, workout.gymName, machineName].filter { !$0.isEmpty }.joined(separator: " · ") : entry.name
                 }
             }
+            sessions.append(lifts)
         }
-        return counts
-            .map { LiftOption(id: $0.key, label: labels[$0.key] ?? $0.key, sessions: $0.value, compound: compound[$0.key] ?? false) }
-            // Big lifts first, then the ones done most often.
-            .sorted {
-                if $0.compound != $1.compound { return $0.compound }
-                return $0.sessions != $1.sessions ? $0.sessions > $1.sessions : $0.label < $1.label
-            }
+        return LoggedLift.latestFirst(sessions).map { LiftOption(id: $0, label: labels[$0] ?? $0) }
     }
 
     @ViewBuilder
@@ -131,7 +138,6 @@ struct ProgressScreen: View {
             let reps = sessions.first?.sets.first?.reps ?? 0
             let series = assisted ? Stats.assistanceSeries(sessions, reps: reps) : Stats.strengthSeries(sessions)
             let points = series.enumerated().map { StrengthPoint(index: $0.offset, date: $0.element.date, value: $0.element.value) }
-            let ticks = Self.dateTicks(points)
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top) {
                     CapsLabel(assisted ? "Help at \(reps) reps" : "Estimated strength")
@@ -149,6 +155,7 @@ struct ProgressScreen: View {
                         .foregroundStyle(Theme.volt)
                         .frame(minHeight: 44, alignment: .top)
                     }
+                    .menuOrder(.fixed)
                     .accessibilityLabel("Exercise shown: \(chosen.label). Change exercise")
                 }
                 .padding(.bottom, -18)
@@ -172,26 +179,22 @@ struct ProgressScreen: View {
                         .symbolSize(28)
                 }
                 .chartYScale(domain: .automatic(includesZero: false))
-                .chartXScale(domain: -0.6...(Double(max(points.count - 1, 0)) + 0.6))
-                .chartXAxis {
-                    // One label per day, at that day's first session, so dates never repeat or overlap.
-                    AxisMarks(values: ticks) { value in
-                        AxisGridLine().foregroundStyle(Theme.line)
-                        AxisValueLabel(anchor: .top) {
-                            if let i = value.as(Int.self), points.indices.contains(i) {
-                                Text(points[i].date.formatted(.dateTime.month(.abbreviated).day()))
-                                    .foregroundStyle(Theme.muted)
-                            }
-                        }
-                    }
-                }
+                .chartXScale(domain: -Self.chartMargin...(Double(max(points.count - 1, 0)) + Self.chartMargin))
+                // Drawn below instead: the chart's own labels drop the newest date or push it into the weights.
+                .chartXAxis(.hidden)
                 .chartYAxis {
                     AxisMarks(values: .automatic(desiredCount: 3)) { _ in
                         AxisGridLine().foregroundStyle(Theme.line)
                         AxisValueLabel().foregroundStyle(Theme.muted)
                     }
                 }
-                .frame(height: 140)
+                .chartBackground { proxy in
+                    GeometryReader { geometry in
+                        if let anchor = proxy.plotFrame { dateLabels(points, plot: geometry[anchor], proxy: proxy) }
+                    }
+                }
+                .frame(height: 122)
+                .padding(.bottom, max(16, dateLabelHeight) + 4)
                 // Tap a point to open the workout it came from.
                 .chartOverlay { proxy in
                     GeometryReader { geometry in
@@ -227,8 +230,9 @@ struct ProgressScreen: View {
         return "level since \(since)"
     }
 
-    /// Indexes to label on the chart: the first session of each day, at most 4, spread out.
-    private static func dateTicks(_ points: [StrengthPoint]) -> [Int] {
+    /// Grid lines and dates under the chart. At most one date per day, at that day's first session, as many as fit
+    /// side by side at this text size. All stay under the plot, clear of the weights on the right.
+    private func dateLabels(_ points: [StrengthPoint], plot: CGRect, proxy: ChartProxy) -> some View {
         let calendar = Calendar.current
         var firsts: [Int] = []
         var lastDay: Date?
@@ -236,9 +240,24 @@ struct ProgressScreen: View {
             let day = calendar.startOfDay(for: point.date)
             if day != lastDay { firsts.append(point.index); lastDay = day }
         }
-        guard firsts.count > 4 else { return firsts }
-        let step = Double(firsts.count - 1) / 3
-        return (0...3).map { firsts[Int((Double($0) * step).rounded())] }
+        let width = max(38, dateLabelWidth), height = max(16, dateLabelHeight)
+        func x(_ index: Int) -> CGFloat { proxy.position(forX: index) ?? 0 }
+        func center(_ index: Int) -> CGFloat { ChartLabels.center(x(index), width: width, total: plot.width) }
+        let shown = ChartLabels.spread(firsts, minimumGap: width + 10, place: { center($0) })
+        return ZStack(alignment: .topLeading) {
+            ForEach(shown, id: \.self) { index in
+                Rectangle().fill(Theme.line)
+                    .frame(width: 1, height: plot.height)
+                    .position(x: plot.minX + x(index), y: plot.midY)
+                Text(points[index].date.formatted(.dateTime.month(.abbreviated).day()))
+                    .scaledFont(11)
+                    .foregroundStyle(Theme.muted)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .position(x: plot.minX + center(index), y: plot.maxY + 4 + height / 2)
+            }
+        }
+        .accessibilityHidden(true)
     }
 
     // MARK: volume
@@ -256,23 +275,22 @@ struct ProgressScreen: View {
             VStack(spacing: 8) {
                 ForEach(groups, id: \.self) { group in
                     let count = sets[group] ?? 0
-                    HStack(spacing: 8) {
-                        Text(group.title)
-                            .scaledFont(13)
-                            .frame(width: 72, alignment: .leading)
-                        GeometryReader { proxy in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(Theme.line)
-                                Capsule().fill(Theme.volt)
-                                    .frame(width: count == 0 ? 0 : max(8, proxy.size.width * Double(count) / Double(top)))
+                    let name = Text(group.title).scaledFont(13).lineLimit(1)
+                    let number = Text(Self.setsNumber(count)).scaledFont(13).monospacedDigit().foregroundStyle(Theme.muted).lineLimit(1)
+                    Group {
+                        if dynamicTypeSize.isAccessibilitySize {
+                            // The largest text leaves no room beside the bar, so it goes underneath.
+                            VStack(spacing: 4) {
+                                HStack { name; Spacer(minLength: 8); number }
+                                volumeBar(count, top: top)
+                            }
+                        } else {
+                            HStack(spacing: 8) {
+                                name.frame(width: max(72, muscleWidth), alignment: .leading)
+                                volumeBar(count, top: top)
+                                number.frame(width: max(32, setsWidth), alignment: .trailing)
                             }
                         }
-                        .frame(height: 8)
-                        Text(Self.setsNumber(count))
-                            .scaledFont(13)
-                            .monospacedDigit()
-                            .foregroundStyle(Theme.muted)
-                            .frame(width: 22, alignment: .trailing)
                     }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("\(group.title): \(Self.setsNumber(count)) sets")
@@ -280,6 +298,17 @@ struct ProgressScreen: View {
             }
         }
         .card()
+    }
+
+    private func volumeBar(_ count: Double, top: Double) -> some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.line)
+                Capsule().fill(Theme.volt)
+                    .frame(width: count == 0 ? 0 : max(8, proxy.size.width * count / top))
+            }
+        }
+        .frame(height: 8)
     }
 
     /// Muscles with no main sets yet this week, longest since trained first, with an exercise this gym has.
@@ -308,15 +337,21 @@ struct ProgressScreen: View {
                 if !ideas.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(Array(ideas), id: \.title) { item in
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text(item.title)
-                                    .scaledFont(14)
-                                    .foregroundStyle(Theme.muted)
-                                    .frame(width: 112, alignment: .leading)
-                                Text("Try \(item.suggestion!.name)")
-                                    .scaledFont(14, weight: .semibold)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                Spacer(minLength: 0)
+                            let name = Text(item.title).scaledFont(14).foregroundStyle(Theme.muted)
+                            let idea = Text("Try \(item.suggestion!.name)")
+                                .scaledFont(14, weight: .semibold)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Group {
+                                if dynamicTypeSize.isAccessibilitySize {
+                                    // No room side by side without splitting a word.
+                                    VStack(alignment: .leading, spacing: 2) { name; idea }
+                                } else {
+                                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                        name.frame(width: max(112, missedWidth), alignment: .leading)
+                                        idea
+                                        Spacer(minLength: 0)
+                                    }
+                                }
                             }
                             .accessibilityElement(children: .combine)
                         }
@@ -354,18 +389,22 @@ struct ProgressScreen: View {
             }
             ForEach(Array(records.prefix(5).enumerated()), id: \.element.set.id) { index, item in
                 if index > 0 { Rectangle().fill(Theme.line).frame(height: 1) }
-                HStack(alignment: .top) {
+                // At the largest text the weight goes under the name, so neither splits.
+                let row = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                                                             : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+                row {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.set.entry?.name ?? "Exercise").scaledFont(15, weight: .bold)
                         Text(recordDetail(item.set, item.workout))
                             .scaledFont(13)
                             .foregroundStyle(Theme.muted)
                     }
-                    Spacer(minLength: 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     Text(item.set.weight > 0 ? "\(Fmt.lb(item.set.weight)) × \(item.set.reps)" : "\(item.set.reps) reps")
                         .scaledFont(15, weight: .heavy)
                         .monospacedDigit()
                         .foregroundStyle(Theme.volt)
+                        .fixedSize()
                 }
                 .accessibilityElement(children: .combine)
             }

@@ -110,6 +110,28 @@ enum HistoryKey {
     }
 }
 
+/// One weighted exercise in one finished workout, for the list on Progress.
+struct LoggedLift {
+    /// See `HistoryKey`.
+    var key: String
+    /// When its last set was logged.
+    var lastSet: Date?
+
+    /// Every key once, the most recently done first. `workouts` is newest first, each in its on-screen order.
+    /// Goes by when sets were logged, because you may not follow the listed order; on a tie, listed later is newer.
+    static func latestFirst(_ workouts: [[LoggedLift]]) -> [String] {
+        var seen: Set<String> = []
+        return workouts.flatMap { lifts in
+            lifts.enumerated().sorted {
+                let (a, b) = ($0.element.lastSet ?? .distantPast, $1.element.lastSet ?? .distantPast)
+                return a != b ? a > b : $0.offset > $1.offset
+            }
+            .map(\.element.key)
+        }
+        .filter { seen.insert($0).inserted }
+    }
+}
+
 struct History {
     /// Newest first.
     let workouts: [WorkoutRecord]

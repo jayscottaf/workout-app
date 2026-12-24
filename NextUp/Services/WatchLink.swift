@@ -55,6 +55,32 @@ final class WatchLink: NSObject, ObservableObject {
         owned.append(workoutID.uuidString)
     }
 
+    // MARK: carrying on after Finish
+
+    private static let reopenedKey = "reopenedWorkouts"
+
+    /// When each workout was last carried on after Finish.
+    private var reopened: [String: Date] {
+        get { UserDefaults.standard.dictionary(forKey: Self.reopenedKey) as? [String: Date] ?? [:] }
+        set {
+            let newest = newValue.sorted { $0.value > $1.value }.prefix(30)
+            UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: newest.map { ($0.key, $0.value) }), forKey: Self.reopenedKey)
+        }
+    }
+
+    /// A finished workout is about to go back in progress. Call before saving the change.
+    func willReopen(_ workout: Workout) {
+        reopened[workout.id.uuidString] = Date()
+        // Open the Watch app again so it can go back to recording.
+        launchedWatchFor = nil
+        // The Watch's Health entry stops at the earlier Finish. Let the Watch record the whole workout again;
+        // if it never does, the phone saves it at the end.
+        if watchSavesToHealth(workout.id) {
+            owned.removeAll { $0 == workout.id.uuidString }
+            workout.savedToHealth = false
+        }
+    }
+
     // MARK: sending
 
     /// Send the Watch a fresh copy of the current state. Cheap to call often.
@@ -103,6 +129,7 @@ final class WatchLink: NSObject, ObservableObject {
                 id: active.id, title: active.title, startedAt: active.startedAt,
                 trackHealth: !active.savedToHealth,
                 currentEntryID: active.allEntries.contains { $0.id == currentEntryID } ? currentEntryID : nil,
+                reopenedAt: reopened[active.id.uuidString],
                 entries: active.sortedEntries.map { entry in
                     let machine = equipment.first { $0.id == entry.equipmentID }
                     let setup = [machine?.type?.category == .machine ? machine?.name : nil, machine?.notes]
@@ -172,12 +199,16 @@ final class WatchLink: NSObject, ObservableObject {
             case .tracking(let workoutID):
                 markOwned(workoutID)
             case .healthFailed(let workoutID):
-                if let workout = fetchWorkouts().first(where: { $0.id == workoutID }), !workout.savedToHealth {
+                // Carried on since: this was about the earlier Finish.
+                if let workout = fetchWorkouts().first(where: { $0.id == workoutID }), workout.endedAt != nil, !workout.savedToHealth {
                     saveOnPhone(workout, context: context)
                 }
             case .healthSaved(let workoutID):
+                let workout = fetchWorkouts().first { $0.id == workoutID }
+                // Carried on since: that entry is only the part before the earlier Finish.
+                if let workout, workout.endedAt == nil { break }
                 markOwned(workoutID)
-                if let workout = fetchWorkouts().first(where: { $0.id == workoutID }) {
+                if let workout {
                     workout.savedToHealth = true
                     context.saveOrReport()
                 }
@@ -242,6 +273,8 @@ final class WatchLink: NSObject, ObservableObject {
 
     private func finish(workoutID: UUID, at date: Date, savedToHealth: Bool, context: ModelContext) {
         guard let workout = fetchWorkouts().first(where: { $0.id == workoutID }) else { return }
+        // A late copy of an earlier Finish must not end a workout that was carried on since.
+        if let carriedOn = reopened[workoutID.uuidString], carriedOn > date { return }
         if savedToHealth { markOwned(workoutID) }
         guard workout.endedAt == nil else {
             if savedToHealth {

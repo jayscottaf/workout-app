@@ -42,15 +42,25 @@ struct WatchWorkout: Codable, Equatable, Identifiable {
     var id: UUID
     var title: String
     var startedAt: Date
-    /// false when this workout already has an Apple Health entry (it was finished, then reopened).
+    /// false when the phone saved this workout to Apple Health and will replace that entry itself
+    /// (it was finished, then reopened).
     var trackHealth: Bool = true
     /// The exercise showing on the phone and the Watch, so both stay on the same one.
     var currentEntryID: UUID? = nil
+    /// When it was last carried on after Finish (Keep going on the phone), if it was.
+    var reopenedAt: Date? = nil
     var entries: [WatchEntry]
 
     var doneSets: [WatchSet] { entries.flatMap { $0.sets.filter(\.done) } }
     var setsLeft: Int { entries.reduce(0) { $0 + $1.sets.filter { !$0.done }.count } }
     var firstOpenIndex: Int? { entries.firstIndex { !$0.isDone } }
+
+    /// True when this is under way after that finish: a different workout, or the same one carried on since.
+    /// False for an older copy sent before the phone heard about the finish.
+    func isUnderWay(afterFinishing id: UUID, at end: Date) -> Bool {
+        guard id == self.id else { return true }
+        return reopenedAt.map { $0 > end } ?? false
+    }
 }
 
 struct WatchEntry: Codable, Equatable, Identifiable {

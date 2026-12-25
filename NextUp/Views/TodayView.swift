@@ -576,6 +576,7 @@ struct TodayView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(count == 0 ? "Optional exercises" : "Optional exercises, \(count) added")
+        .accessibilityValue(showAddOns ? "Open" : "Closed")
         .accessibilityHint(showAddOns ? "Hides them" : "Shows what you could add today")
         .accessibilityIdentifier("optionalExercises")
     }

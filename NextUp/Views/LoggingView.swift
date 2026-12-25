@@ -541,7 +541,9 @@ struct LoggingView: View {
                 Label("Later", systemImage: "clock.arrow.circlepath")
             }
             .buttonStyle(SmallChipStyle())
-            .accessibilityLabel("Do \(entry.name) later. Moves it to the end of the workout")
+            .accessibilityLabel("Do \(entry.name) later")
+            .accessibilityHint("Moves it to the end of the workout")
+            .accessibilityInputLabels(["Later"])
             .accessibilityIdentifier("doLater")
         }
     }

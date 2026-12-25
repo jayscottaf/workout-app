@@ -490,6 +490,7 @@ final class WalkthroughTests: XCTestCase {
             optional.tap()
             let start = app.buttons["startWorkout"]
             for _ in 0..<6 where !start.isHittable { app.swipeDown() }
+            for _ in 0..<4 where !start.isHittable { app.swipeUp(velocity: .slow) }
 
             app.buttons["startWorkout"].tap()
             XCTAssertTrue(app.buttons["logSet"].waitForExistence(timeout: 10))

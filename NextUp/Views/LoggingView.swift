@@ -1368,17 +1368,30 @@ struct RestBar: View {
                 HStack(spacing: 8) {
                     countdown.fixedSize()
                     Spacer(minLength: 0)
-                    buttons
+                    addTime
+                    setRest
+                    endRest
                 }
+                // At larger text, two rows, so the bar leaves room for Log set.
                 VStack(alignment: .leading, spacing: 6) {
-                    countdown
-                    HStack(spacing: 8) { buttons }
+                    HStack(spacing: 8) {
+                        countdown.fixedSize()
+                        Spacer(minLength: 0)
+                        endRest
+                    }
+                    HStack(spacing: 8) {
+                        addTime
+                        setRest
+                    }
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     countdown
-                    buttons
+                    addTime
+                    setRest
+                    endRest
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16)
         }
         .padding(.bottom, 6)
@@ -1390,13 +1403,14 @@ struct RestBar: View {
         RestCountdown(clock: rest.clock)
     }
 
-    @ViewBuilder
-    private var buttons: some View {
+    private var addTime: some View {
         Button("+15 s") { rest.add(seconds: 15) }
             .buttonStyle(SmallChipStyle(fill: Theme.line))
             .accessibilityLabel("Add 15 seconds of rest")
-        if !exercises.isEmpty { setRest }
-        // For when you are ready before the countdown is.
+    }
+
+    /// For when you are ready before the countdown is.
+    private var endRest: some View {
         Button("End rest") { rest.stop() }
             .buttonStyle(SmallChipStyle(fill: Theme.voltDim, foreground: Theme.volt))
             .accessibilityIdentifier("endRest")
@@ -1415,7 +1429,12 @@ struct RestBar: View {
     }
 
     /// Pick how long to rest after this exercise. The time is remembered for it, so next time it starts there.
+    @ViewBuilder
     private var setRest: some View {
+        if !exercises.isEmpty { setRestMenu }
+    }
+
+    private var setRestMenu: some View {
         Menu {
             // The list is short, so everything fits above the rest bar without scrolling.
             if hasCustom {

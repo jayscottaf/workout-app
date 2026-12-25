@@ -128,6 +128,8 @@ struct WorkoutSettings: View {
                     Text("Pounds (lb)").tag(WeightUnit.lb)
                     Text("Kilograms (kg)").tag(WeightUnit.kg)
                 }
+                // Both choices in full, as on the first screen. A menu cut the unit short at larger text.
+                .pickerStyle(.segmented)
                 .accessibilityIdentifier("weightUnit")
             } header: {
                 Text("Units")

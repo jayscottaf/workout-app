@@ -193,7 +193,7 @@ struct GymsView: View {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.name).scaledFont(16, weight: .semibold)
-                                Text("\(item.type?.loading ?? "Equipment") · \(Fmt.lb(item.increment)) steps\(item.stackOffset > 0 ? " from \(Fmt.weight(item.stackOffset))" : "")")
+                                AmountText("\(item.type?.loading ?? "Equipment") · \(Fmt.lb(item.increment)) steps\(item.stackOffset > 0 ? " from \(Fmt.weight(item.stackOffset))" : "")")
                                     .scaledFont(13)
                                     .foregroundStyle(Theme.muted)
                                 if !item.notes.isEmpty {

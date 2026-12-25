@@ -37,6 +37,24 @@ enum Store {
         context.saveOrReport()
     }
 
+    static func note(for exerciseID: String, in prefs: [ExercisePrefs]) -> String {
+        prefs.first { $0.exerciseID == exerciseID && !$0.note.isEmpty }?.note ?? ""
+    }
+
+    static func setNote(_ text: String, for exerciseID: String, context: ModelContext) {
+        let note = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rows = ((try? context.fetch(FetchDescriptor<ExercisePrefs>())) ?? []).filter { $0.exerciseID == exerciseID }
+        // Two iPhones can each have made a row before they synced, so clear them all.
+        for row in rows { row.note = "" }
+        if let row = rows.first {
+            row.note = note
+        } else if !note.isEmpty {
+            // repLow 0: this row sets only the note, not a rep range.
+            context.insert(ExercisePrefs(exerciseID: exerciseID, repLow: 0, repHigh: 0, note: note))
+        }
+        context.saveOrReport()
+    }
+
     // MARK: starting and editing a workout
 
     @discardableResult
@@ -183,19 +201,31 @@ enum Store {
     static func switchUnit(to unit: WeightUnit, context: ModelContext) {
         let old = Units.current
         guard old != unit else { return }
+        Units.current = unit
+        moveSteps(from: old, to: unit, by: Units.convertStep, context: context)
+    }
+
+    /// Settings from another iPhone brought its unit, but this iPhone's gyms, or the other's, may still have the
+    /// old unit's steps. Those move; steps already on the new grid stay.
+    static func moveStraySteps(from old: WeightUnit, to unit: WeightUnit, context: ModelContext) {
+        guard old != unit else { return }
+        moveSteps(from: old, to: unit, by: Units.convertStrayStep, context: context)
+    }
+
+    private static func moveSteps(from old: WeightUnit, to unit: WeightUnit,
+                                  by convert: (Double, WeightUnit, WeightUnit) -> Double, context: ModelContext) {
         for equipment in (try? context.fetch(FetchDescriptor<Equipment>())) ?? [] {
-            equipment.increment = Units.convertStep(equipment.increment, from: old, to: unit)
-            if let start = equipment.stackStart { equipment.stackStart = Units.convertStep(start, from: old, to: unit) }
+            equipment.increment = convert(equipment.increment, old, unit)
+            if let start = equipment.stackStart { equipment.stackStart = convert(start, old, unit) }
         }
         for machine in (try? context.fetch(FetchDescriptor<CustomEquipment>())) ?? [] {
-            machine.increment = Units.convertStep(machine.increment, from: old, to: unit)
+            machine.increment = convert(machine.increment, old, unit)
         }
         let open = (try? context.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.endedAt == nil }))) ?? []
         for entry in open.flatMap(\.allEntries) {
-            entry.increment = Units.convertStep(entry.increment, from: old, to: unit)
-            if let start = entry.stackStart { entry.stackStart = Units.convertStep(start, from: old, to: unit) }
+            entry.increment = convert(entry.increment, old, unit)
+            if let start = entry.stackStart { entry.stackStart = convert(start, old, unit) }
         }
-        Units.current = unit
         context.saveOrReport()
         loadCustom(context)
     }
@@ -384,6 +414,14 @@ enum Store {
         context.insert(set)
         set.entry = entry
         context.saveOrReport()
+    }
+
+    /// Take one set out of a workout in progress. An exercise always keeps one: remove the exercise instead.
+    static func removeSet(_ set: SetEntry, from entry: ExerciseEntry, context: ModelContext) {
+        guard entry.allSets.count > 1 else { return }
+        // Opening it first gives its record badge and the weights it set back to the sets that stay.
+        if set.completedAt != nil { reopen(set, context: context) }
+        remove(set, from: entry, context: context)
     }
 
     // MARK: logging
@@ -578,7 +616,7 @@ enum Store {
             parts.append("First time logging these, so today set your starting point. Next time each set gets a target to beat.")
         } else {
             let beat = comparable.filter(\.beatLastTime).count
-            parts.append("You beat last time on \(beat) of \(comparable.count) sets.")
+            parts.append("You beat last time on \(beat) of \(comparable.count) set\(comparable.count == 1 ? "" : "s").")
         }
         let plans = summaryPlans(workout, workouts: workouts, gym: gym, rangeOverrides: rangeOverrides)
         let increase = plans.first { $0.suggestion.kind == .increase }
@@ -605,7 +643,39 @@ enum Store {
         } else {
             let gym = makeGym(name: "My gym", typeIDs: EquipmentCatalog.commonIDs, context: context)
             for item in gym.items { item.confirmed = false }
+            UserDefaults.standard.set(gym.id.uuidString, forKey: starterGymKey)
         }
+        context.saveOrReport()
+    }
+
+    static let starterGymKey = "starterGymID"
+
+    static func convertStarterGym(from old: WeightUnit, to unit: WeightUnit, context: ModelContext) {
+        guard let id = UserDefaults.standard.string(forKey: starterGymKey).flatMap(UUID.init(uuidString:)),
+              let starter = (try? context.fetch(FetchDescriptor<Gym>()))?.first(where: { $0.id == id }) else { return }
+        for item in starter.allEquipment {
+            item.increment = Units.convertStep(item.increment, from: old, to: unit)
+            if let start = item.stackStart { item.stackStart = Units.convertStep(start, from: old, to: unit) }
+        }
+        context.saveOrReport()
+    }
+
+    /// A new iPhone makes its own "My gym" before iCloud has brought yours. Once an older gym is here,
+    /// that untouched starter gym goes. Anything you did with it (a workout, a setting, a new name) keeps it.
+    static func removeExtraStarterGym(_ context: ModelContext, defaults: UserDefaults = .standard) {
+        guard let id = defaults.string(forKey: starterGymKey).flatMap(UUID.init(uuidString:)),
+              let gyms = try? context.fetch(FetchDescriptor<Gym>()),
+              let starter = gyms.first(where: { $0.id == id }),
+              gyms.contains(where: { $0.id != id && $0.createdAt < starter.createdAt }),
+              starter.name == "My gym",
+              starter.allEquipment.allSatisfy({ !$0.confirmed && $0.notes.isEmpty && $0.disabledAt == nil
+                  && $0.stackStart == nil && $0.barWeight == nil }) else { return }
+        let gymID: UUID? = id
+        guard let used = try? context.fetchCount(FetchDescriptor<Workout>(predicate: #Predicate { $0.gymID == gymID })), used == 0
+        else { return }
+        if defaults.string(forKey: "currentGymID") == id.uuidString { defaults.removeObject(forKey: "currentGymID") }
+        defaults.removeObject(forKey: starterGymKey)
+        context.delete(starter)
         context.saveOrReport()
     }
 

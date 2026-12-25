@@ -20,16 +20,20 @@ final class LaunchRegressionTests: XCTestCase {
         finishWorkout(in: app)
 
         app.tabBars.buttons["Gyms"].tap()
-        app.buttons["chooseEquipment"].tap()
+        let used = app.buttons["station-chestPress"]
+        XCTAssertTrue(used.waitForExistence(timeout: 5), "A machine you used is listed")
+        XCTAssertTrue(used.label.contains("Seat 4, handles 2"))
+        let edit = app.buttons["editEquipment"]
+        for _ in 0..<6 where !edit.isHittable { app.swipeUp() }
+        edit.tap()
         let equipment = app.buttons["manageEquipment-chestPress"]
         XCTAssertTrue(equipment.waitForExistence(timeout: 5))
-        XCTAssertTrue(equipment.isHittable)
-        XCTAssertEqual(app.switches.count, 0)
+        for _ in 0..<6 where !equipment.isHittable { app.swipeUp() }
+        XCTAssertTrue(equipment.label.hasSuffix(", at this gym"), equipment.label)
         equipment.tap()
-        app.buttons["Unavailable here"].tap()
-        XCTAssertTrue(app.buttons["manageEquipment-chestPress"].waitForExistence(timeout: 5))
+        XCTAssertTrue(equipment.label.hasSuffix("not at this gym"), equipment.label)
         equipment.tap()
-        app.buttons["Save at this gym"].tap()
+        XCTAssertTrue(equipment.label.hasSuffix(", at this gym"), equipment.label)
         app.buttons["Done"].tap()
         app.tabBars.buttons["Today"].tap()
 
@@ -61,7 +65,7 @@ final class LaunchRegressionTests: XCTestCase {
         )).firstMatch
         for _ in 0..<5 where !completed.isHittable { app.swipeDown() }
         XCTAssertTrue(completed.isHittable)
-        completed.press(forDuration: 1)
+        app.buttons["setMenu-1"].tap()
         let failed = app.buttons["Failed a rep"]
         XCTAssertTrue(failed.waitForExistence(timeout: 5))
         failed.tap()
@@ -113,7 +117,7 @@ final class LaunchRegressionTests: XCTestCase {
         app.endRest()
         showSummary(in: app)
         let edit = app.buttons["editWorkout"]
-        for _ in 0..<5 where !edit.isHittable { app.swipeUp() }
+        for _ in 0..<5 where !edit.isHittable || edit.frame.maxY > app.buttons["summaryDone"].frame.minY { app.swipeUp() }
         edit.tap()
         let row = app.buttons["editSetRow"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))

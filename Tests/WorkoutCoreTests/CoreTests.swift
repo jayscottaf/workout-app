@@ -384,6 +384,10 @@ final class StatsTests: XCTestCase {
         XCTAssertEqual(recap.bestGain?.name, "Dumbbell bench press")
         XCTAssertEqual(recap.lines.first, "You lifted 2 times for 6 sets in total.")
         XCTAssertTrue(recap.lines.contains("Cardio: 2 sessions, 5.5 miles."))
+        let before = Units.current
+        defer { Units.current = before }
+        Units.current = .kg
+        XCTAssertTrue(recap.lines.contains("Cardio: 2 sessions, 8.9 km."), "Kilograms go with kilometers")
     }
 }
 
@@ -577,6 +581,12 @@ final class UnitsTests: XCTestCase {
         XCTAssertEqual(Units.convertStep(5, from: .lb, to: .kg), Units.step(5, in: .kg))
         XCTAssertEqual(Units.convertStep(Units.step(5, in: .kg), from: .kg, to: .lb), 5)
         XCTAssertEqual(Units.convertStep(Units.step(2.5, in: .kg), from: .kg, to: .lb), 2.5)
+        // Going back to pounds when only some gyms were switched: the ones already in pounds stay as they are.
+        for step in [0, 2.5, 5, 10, 12.5] {
+            XCTAssertEqual(Units.convertStrayStep(step, from: .kg, to: .lb), step)
+            XCTAssertEqual(Units.convertStrayStep(Units.step(step, in: .kg), from: .kg, to: .lb), step)
+            XCTAssertEqual(Units.convertStrayStep(Units.step(step, in: .kg), from: .lb, to: .kg), Units.step(step, in: .kg))
+        }
     }
 
     func testKilogramPlatesOnA20KgBar() {

@@ -17,7 +17,10 @@ struct TodayView: View {
     @AppStorage("weeklyGoal") private var weeklyGoal = 3
     @AppStorage(CardioSetting.key) private var cardioCounts = true
     @AppStorage("absEveryDays") private var absEveryDays = 3
-    @AppStorage("keptPairs") private var keptPairs = ""
+    /// "Not now" on Connect Apple Health. It stays in Settings.
+    @AppStorage("hideHealthOffer") private var hideHealthOffer = false
+    /// The month whose recap was opened from here, so the row goes once it has been read.
+    @AppStorage("recapSeen") private var recapSeen = ""
 
     @State private var includeAbs = false
     @State private var extras: [String] = []
@@ -33,6 +36,8 @@ struct TodayView: View {
     /// Today's exercises after "Edit today" (swaps, removals, additions, order). nil = the routine as planned.
     @State private var customPlan: [PlannedExercise]?
     @State private var editingToday = false
+    /// Whether the day's muscles are open as tags. One line by default.
+    @State private var showMuscles = false
     /// The muscle tag that is open to show its parts (upper, middle, lower chest...).
     @State private var openTag: Muscle?
     /// A muscle part with nothing today that you tapped, to pick an exercise for it.
@@ -65,8 +70,8 @@ struct TodayView: View {
                 } else {
                     hero(day: day, plan: plan, history: history, gym: gym, overrides: overrides)
                 }
-                CardioActions()
                 weekCard(status)
+                CardioActions()
                 if active == nil {
                     addOns(day: day, plan: plan, history: history, gym: gym)
                 }
@@ -87,7 +92,7 @@ struct TodayView: View {
         .sheet(isPresented: $showHealthFix) { HealthFixSheet() }
         .sheet(isPresented: $showRoutine) { RoutineSheet() }
         .sheet(item: $equipmentGym) { item in GymEquipmentSheet(gym: item) }
-        .sheet(isPresented: $showRecap) { RecapSheet(month: previousMonth) }
+        .sheet(isPresented: $showRecap, onDismiss: { recapSeen = recapKey }) { RecapSheet(month: previousMonth) }
         .sheet(isPresented: $editingToday) {
             TodayEditSheet(day: day, plan: plan, gym: gym, history: history, overrides: overrides) { edited, saveToRoutine in
                 editingToday = false
@@ -114,7 +119,7 @@ struct TodayView: View {
         // Today's edits belong to this day at this gym.
         .onChange(of: dayOverride?.id) { customPlan = nil; openTag = nil }
         .onChange(of: currentGymID) { customPlan = nil }
-        // A nudge tapped while Settings was open (the sample): close it so the card shows.
+        // A nudge tapped while Settings was open: close it so the card shows.
         .onChange(of: coach.opened) { _, card in if card != nil { showSettings = false } }
     }
 
@@ -192,11 +197,23 @@ struct TodayView: View {
                 CapsLabel("Next up · day \(day.number) of \(routine.days.count)", color: Theme.onVolt)
                 if !dynamicTypeSize.isAccessibilitySize { Spacer() }
                 Menu {
-                    ForEach(DayType.allCases, id: \.self) { option in
-                        Button(option.title) { dayOverride = option }
+                    Section {
+                        if customPlan == nil {
+                            Button("Start the 20 minute version", systemImage: "timer") {
+                                start(day: day, quick: true, history: history, gym: gym, overrides: overrides)
+                            }
+                            .disabled(plan.isEmpty)
+                        }
+                        Button("Edit today's exercises", systemImage: "list.bullet") { editingToday = true }
                     }
-                    Divider()
-                    Button("Edit routine", systemImage: "slider.horizontal.3") { showRoutine = true }
+                    Section("Do another day") {
+                        ForEach(DayType.allCases, id: \.self) { option in
+                            Button(option.title) { dayOverride = option }
+                        }
+                    }
+                    Section {
+                        Button("Edit my routine", systemImage: "slider.horizontal.3") { showRoutine = true }
+                    }
                 } label: {
                     HStack(spacing: 4) {
                         Text("Change")
@@ -204,9 +221,12 @@ struct TodayView: View {
                     }
                     .scaledFont(13, weight: .bold)
                     .foregroundStyle(Theme.onVolt)
-                    .frame(minWidth: 44, minHeight: 32)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
                 }
-                .accessibilityLabel("Do a different day instead")
+                .menuOrder(.fixed)
+                .accessibilityLabel("Change: 20 minute version, today's exercises, another day or your routine")
+                .accessibilityIdentifier("changeMenu")
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(day.title)
@@ -219,80 +239,26 @@ struct TodayView: View {
                     .scaledFont(15, weight: .medium)
                     .foregroundStyle(Theme.onVoltSoft)
                 muscleTags(plan.map(\.exercise.id))
-                if let pair = Overlap.firstPair(plan.map(\.exercise), kept: Overlap.keptPairs(keptPairs)) {
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "exclamationmark.2").accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("\(pair.exercise.name) and \(pair.overlap.other.name) do the same job.")
-                                .fixedSize(horizontal: false, vertical: true)
-                            HStack(spacing: 16) {
-                                Button("Change today") { editingToday = true }
-                                    .underline()
-                                    .accessibilityIdentifier("overlapEditToday")
-                                Button("Keep both") {
-                                    keptPairs = Overlap.keeping(pair.exercise.id, pair.overlap.other.id, in: keptPairs)
-                                }
-                                .underline()
-                                .accessibilityIdentifier("keepBoth")
-                            }
-                            .buttonStyle(.plain)
-                            .frame(minHeight: 32)
-                        }
-                    }
-                    .scaledFont(13, weight: .semibold)
-                    .foregroundStyle(Theme.onVolt)
-                    .padding(.top, 6)
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("planOverlap")
-                }
-                HStack(spacing: 14) {
-                    Button {
-                        editingToday = true
-                    } label: {
-                        Label(customPlan == nil ? "Edit today's exercises" : "Changed for today · edit", systemImage: "list.bullet")
-                            .scaledFont(13, weight: .bold)
-                    }
-                    .accessibilityIdentifier("editToday")
-                    if customPlan != nil {
+                if customPlan != nil {
+                    HStack(spacing: 14) {
+                        Text("Changed for today")
                         Button("Undo") { customPlan = nil }
-                            .scaledFont(13, weight: .bold)
                             .underline()
+                            .buttonStyle(.plain)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                             .accessibilityLabel("Undo today's changes")
                             .accessibilityIdentifier("undoToday")
                     }
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Theme.onVolt)
-                .frame(minHeight: 36)
-                .padding(.top, 2)
-            }
-            let buttons = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-            buttons {
-                Button("Start workout") {
-                    start(day: day, quick: false, history: history, gym: gym, overrides: overrides)
-                }
-                .buttonStyle(PrimaryButtonStyle(fill: Theme.onVolt, foreground: Theme.text, height: 52))
-                .accessibilityIdentifier("startWorkout")
-                .disabled(plan.isEmpty)
-
-                if customPlan == nil {
-                Button {
-                    start(day: day, quick: true, history: history, gym: gym, overrides: overrides)
-                } label: {
-                    Text("20 min")
-                        .scaledFont(15, weight: .bold)
-                        .foregroundStyle(Theme.onVolt)
-                        .padding(.horizontal, 18)
-                        .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil)
-                        .frame(height: dynamicTypeSize.isAccessibilitySize ? nil : 52)
-                        .frame(minHeight: 52)
-                        .overlay(Capsule().strokeBorder(Theme.onVolt, lineWidth: 2))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Start the 20 minute version")
-                .accessibilityIdentifier("startQuick")
+                    .scaledFont(13, weight: .bold)
                 }
             }
+            Button("Start workout") {
+                start(day: day, quick: false, history: history, gym: gym, overrides: overrides)
+            }
+            .buttonStyle(PrimaryButtonStyle(fill: Theme.onVolt, foreground: Theme.text, height: 52))
+            .accessibilityIdentifier("startWorkout")
+            .disabled(plan.isEmpty)
         }
         .foregroundStyle(Theme.onVolt)
         .card(padding: 22, radius: 28, color: Theme.volt)
@@ -315,13 +281,37 @@ struct TodayView: View {
         .card(padding: 22, radius: 28, color: Theme.volt)
     }
 
-    /// Main muscles as tags. Muscles split into parts (chest, triceps, biceps, shoulders) open to show
+    /// Main muscles on one line; tap to open them as tags. Muscles split into parts (chest, triceps, biceps, shoulders) open to show
     /// which exercise works which part, for example "Upper: Incline dumbbell press".
     @ViewBuilder
     private func muscleTags(_ ids: [String]) -> some View {
         let muscles = MuscleMap.targets(ids)
         if !muscles.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        showMuscles.toggle()
+                        if !showMuscles { openTag = nil }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(muscles.map(\.title).joined(separator: ", "))
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                            .multilineTextAlignment(.leading)
+                        Image(systemName: "chevron.down")
+                            .scaledFont(9, weight: .heavy)
+                            .rotationEffect(.degrees(showMuscles ? 180 : 0))
+                    }
+                    .scaledFont(13, weight: .semibold)
+                    .foregroundStyle(Theme.onVoltSoft)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Works " + muscles.map(\.title).joined(separator: ", "))
+                .accessibilityHint(showMuscles ? "Hides the details" : "Shows which exercise works what")
+                .accessibilityIdentifier("showMuscles")
+                if showMuscles {
                 FlowLayout(spacing: 6) {
                     ForEach(muscles, id: \.self) { muscle in
                         let split = MuscleParts.hasParts(muscle)
@@ -385,8 +375,8 @@ struct TodayView: View {
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("tagParts")
                 }
+                }
             }
-            .padding(.top, 6)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("muscleTags")
         }
@@ -609,11 +599,15 @@ struct TodayView: View {
     private var showsRecapRow: Bool {
         guard Calendar.current.component(.day, from: Date()) <= 7,
               let interval = Calendar.current.dateInterval(of: .month, for: previousMonth) else { return false }
-        return Store.finished(workouts).contains { interval.contains($0.startedAt) }
+        return recapSeen != recapKey && Store.finished(workouts).contains { interval.contains($0.startedAt) }
     }
 
+    private var recapKey: String { previousMonth.formatted(.dateTime.year().month(.twoDigits)) }
+
     private var recapRow: some View {
-        Button { showRecap = true } label: {
+        Button {
+            showRecap = true
+        } label: {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Your \(previousMonth.formatted(.dateTime.month(.wide))) recap is ready")
@@ -656,7 +650,11 @@ struct TodayView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("healthOffCard")
-        } else if !health.connected && health.isAvailable {
+        } else if !health.connected && health.isAvailable && !hideHealthOffer {
+            // At the largest text "Not now" goes underneath, so the title keeps its width.
+            let row = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                                                         : AnyLayout(HStackLayout(spacing: 4))
+            row {
             Button {
                 Task { await health.connect() }
             } label: {
@@ -673,11 +671,22 @@ struct TodayView: View {
                             .foregroundStyle(Theme.muted)
                     }
                     Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").foregroundStyle(Theme.muted)
                 }
-                .card(padding: 14)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("connectHealth")
+            Button("Not now") {
+                withAnimation(.easeInOut(duration: 0.2)) { hideHealthOffer = true }
+            }
+            .scaledFont(14, weight: .semibold)
+            .foregroundStyle(Theme.muted)
+            .frame(minWidth: 44, minHeight: 44)
+            .buttonStyle(.plain)
+            .accessibilityHint("You can connect later in Settings")
+            .accessibilityIdentifier("hideHealthOffer")
+            }
+            .card(padding: 14)
         }
     }
 }

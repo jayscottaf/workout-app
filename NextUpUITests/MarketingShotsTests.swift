@@ -23,6 +23,7 @@ final class MarketingShotsTests: XCTestCase {
         app.swipeDown(); app.swipeDown(); app.swipeDown(); sleep(1)
 
         // Muscle tag opened: parts of the muscle, with "+ Add one" for what's missing.
+        if app.buttons["showMuscles"].exists { app.buttons["showMuscles"].tap(); sleep(1) }
         let tags = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tag-'"))
         if tags.count > 0 {
             tags.element(boundBy: min(1, tags.count - 1)).tap(); sleep(1)
@@ -54,8 +55,8 @@ final class MarketingShotsTests: XCTestCase {
         app.swipeDown(); app.swipeDown(); sleep(1)
 
         // Weight steps menu.
-        if app.buttons["stepMenu"].exists {
-            app.buttons["stepMenu"].tap(); sleep(1)
+        if app.buttons["addMenu"].exists {
+            app.openWeightSteps(); sleep(1)
             shot("m11-steps-menu")
             // Close the menu without picking anything.
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
@@ -71,8 +72,10 @@ final class MarketingShotsTests: XCTestCase {
             if setRest.exists {
                 setRest.tap(); sleep(1)
                 shot("m13-set-rest-menu")
-                if app.buttons["End rest now"].exists { app.buttons["End rest now"].tap() }
+                // Close the menu, then end the rest.
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap(); sleep(1)
             }
+            if app.buttons["endRest"].exists { app.endRest() }
             sleep(1)
         }
         app.buttons["logSet"].tap()

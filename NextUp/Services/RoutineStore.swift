@@ -1,6 +1,6 @@
 import Foundation
 
-/// Your routine: the days and their exercises. Saved on the phone and shared with the planning rules.
+/// Your routine: the days and their exercises. Saved on the phone, kept in iCloud by SettingsSync and shared with the planning rules.
 @MainActor
 final class RoutineStore: ObservableObject {
     static let shared = RoutineStore()

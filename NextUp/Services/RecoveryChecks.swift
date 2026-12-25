@@ -16,9 +16,37 @@ struct RecoveryChecks: View {
 
     private static func container() throws -> ModelContainer {
         let schema = Schema([Gym.self, Equipment.self, Workout.self, ExerciseEntry.self, SetEntry.self,
-                             CustomExercise.self, CustomEquipment.self, ExercisePrefs.self, CardioRecord.self])
+                             CustomExercise.self, CustomEquipment.self, ExercisePrefs.self, CardioRecord.self, SavedSettings.self])
         let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
         return try ModelContainer(for: schema, configurations: [config])
+    }
+
+    /// A new iPhone's untouched "My gym" goes once an older gym arrives, but never one you used.
+    @MainActor
+    private static func checkStarterGym() throws {
+        struct Failure: Error { var step: String }
+        let suite = "starterGymCheck"
+        guard let defaults = UserDefaults(suiteName: suite) else { throw Failure(step: "defaults") }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        for used in [false, true] {
+            let store = try container()
+            let context = store.mainContext
+            let starter = Store.makeGym(name: "My gym", typeIDs: ["dumbbells"], context: context)
+            for item in starter.items { item.confirmed = false }
+            // Read before the gym can be deleted.
+            let assumed = starter.items.map { "assumed." + $0.id.uuidString }
+            defer { assumed.forEach { UserDefaults.standard.removeObject(forKey: $0) } }
+            defaults.set(starter.id.uuidString, forKey: Store.starterGymKey)
+            try context.save()
+            Store.removeExtraStarterGym(context, defaults: defaults)
+            guard try context.fetchCount(FetchDescriptor<Gym>()) == 1 else { throw Failure(step: "alone") }
+            if used { context.insert(Workout(day: nil, isQuick: false, gymID: starter.id, gymName: starter.name)) }
+            let older = Store.makeGym(name: "North", typeIDs: ["dumbbells"], context: context)
+            older.createdAt = starter.createdAt.addingTimeInterval(-60)
+            try context.save()
+            Store.removeExtraStarterGym(context, defaults: defaults)
+            guard try context.fetchCount(FetchDescriptor<Gym>()) == (used ? 2 : 1) else { throw Failure(step: "used \(used)") }
+        }
     }
 
     @MainActor
@@ -102,6 +130,12 @@ struct RecoveryChecks: View {
         try check(Store.hasSavedSet(later.id, context: context) && workout.completedSets.count == 2 && later.weight == 70)
         try check(workout.endedAt != nil && workout.record.totalSets == 2)
         Store.setRest(105, for: [press.id], context: context)
+        // A note shares the row with the rest and changes no rep range.
+        Store.setNote("  Elbows in ", for: press.id, context: context)
+        let pressPrefs = try context.fetch(FetchDescriptor<ExercisePrefs>())
+        try check(pressPrefs.count == 1 && Store.note(for: press.id, in: pressPrefs) == "Elbows in")
+        try check(Store.rangeOverrides(pressPrefs).isEmpty)
+        try checkStarterGym()
         // Upgrade a Build 29 file twice, simulating interruption after the first database save.
         let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }
@@ -116,7 +150,11 @@ struct RecoveryChecks: View {
             try check(try CardioJournal.load(from: url).entries.isEmpty)
         }
         try check(try context.fetchCount(FetchDescriptor<CardioRecord>()) == 1)
+        // A second row for the same exercise, as two iPhones can make before they sync, must not block backups.
+        context.insert(ExercisePrefs(exerciseID: press.id, repLow: 6, repHigh: 9))
+        try context.save()
         let backup = try WorkoutBackup(context: context)
+        try check(backup.prefs.count == 1 && backup.prefs[0].low == 6 && backup.prefs[0].rest == 105 && backup.prefs[0].note == "Elbows in")
         let copy = try JSONDecoder().decode(WorkoutBackup.self, from: JSONEncoder().encode(backup))
         try check(copy.cardio == [ride])
         var old = copy
@@ -155,6 +193,7 @@ struct RecoveryChecks: View {
         let equipment = try target.fetch(FetchDescriptor<Equipment>()).first(where: { $0.id == station.id })
         try check(equipment?.notes == station.notes && equipment?.stackStart == 2.5)
         try check(try target.fetch(FetchDescriptor<ExercisePrefs>()).first?.restSeconds == 105)
+        try check(try target.fetch(FetchDescriptor<ExercisePrefs>()).first?.note == "Elbows in")
         do {
             try copy.restore(into: target, applySettings: false)
             throw Failure.check(#line)

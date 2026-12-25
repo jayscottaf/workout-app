@@ -26,19 +26,16 @@ final class WalkthroughTests: XCTestCase {
         shot("02-logging")
 
         // Finer weight steps: 2.5 lb.
-        app.buttons["stepMenu"].tap()
+        app.openWeightSteps()
         let fine = app.buttons["2.5 lb steps"]
         XCTAssertTrue(fine.waitForExistence(timeout: 5))
         fine.tap()
-        XCTAssertTrue(app.buttons["stepMenu"].label.contains("2.5"))
 
         // Machine busy: do this exercise later. The next one comes up and this one moves to the end.
-        let later = app.buttons["doLater"]
         let swap = app.buttons["swapExercise"]
-        XCTAssertTrue(later.isHittable && swap.isHittable)
-        XCTAssertEqual(later.frame.midY, swap.frame.midY, accuracy: 2)
+        XCTAssertTrue(swap.isHittable)
         let firstExercise = swap.label
-        later.tap()
+        app.choose("Do this later", from: "addMenu")
         XCTAssertNotEqual(swap.label, firstExercise)
         XCTAssertTrue(app.buttons["logSet"].waitForExistence(timeout: 5))
         shot("02a-later")
@@ -73,7 +70,7 @@ final class WalkthroughTests: XCTestCase {
 
         // Fix a set after the fact: the summary updates.
         let edit = app.buttons["editWorkout"]
-        if !edit.isHittable { app.swipeUp() }
+        for _ in 0..<5 where !edit.isHittable || edit.frame.maxY > app.buttons["summaryDone"].frame.minY { app.swipeUp() }
         edit.tap()
         let firstSet = app.buttons.matching(identifier: "editSetRow").firstMatch
         XCTAssertTrue(firstSet.waitForExistence(timeout: 5))
@@ -177,12 +174,14 @@ final class WalkthroughTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["startWorkout"].waitForExistence(timeout: 30))
 
-        app.buttons["Do a different day instead"].tap()
-        app.buttons["Edit routine"].tap()
-        XCTAssertTrue(app.buttons["preset-ppl"].waitForExistence(timeout: 5))
+        app.choose("Edit my routine", from: "changeMenu")
+        XCTAssertTrue(app.buttons["addDay"].waitForExistence(timeout: 5))
         shot("16-routine")
+        let ppl = app.buttons["preset-ppl"]
+        for _ in 0..<4 where !(ppl.exists && ppl.isHittable) { app.swipeUp() }
         app.buttons["preset-ppl"].tap()
         app.buttons["Use this routine"].tap()
+        for _ in 0..<4 where !app.buttons["day-1"].isHittable { app.swipeDown() }
         XCTAssertTrue(app.staticTexts["Push"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Legs"].exists)
 
@@ -225,6 +224,8 @@ final class WalkthroughTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 30))
         app.buttons["Settings"].tap()
+        XCTAssertTrue(app.buttons["workoutSettings"].waitForExistence(timeout: 5))
+        app.buttons["workoutSettings"].tap()
 
         // The row is far down a lazy form, so it only exists once scrolled to. Let the sheet settle first.
         sleep(1)
@@ -331,13 +332,15 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(app.buttons["summaryDone"].waitForExistence(timeout: 5))
     }
 
-    /// Muscle tags, form tips, the same-job warning, muscles worked, still to hit, and the version.
+    /// Muscle tags, form tips, the same-job warning, muscles worked and weekly sets.
     @MainActor
     func testMuscleFeatures() {
         let app = XCUIApplication()
         app.launchArguments = ["-demoData"]
         app.launch()
-        XCTAssertTrue(app.otherElements["muscleTags"].waitForExistence(timeout: 30) || app.staticTexts["Chest"].exists)
+        XCTAssertTrue(app.buttons["showMuscles"].waitForExistence(timeout: 30))
+        app.buttons["showMuscles"].tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tag-'")).firstMatch.waitForExistence(timeout: 5))
         shot("30-muscle-tags")
 
         app.buttons["startWorkout"].tap()
@@ -370,18 +373,19 @@ final class WalkthroughTests: XCTestCase {
         let confirm = app.buttons["Finish workout"]
         if confirm.waitForExistence(timeout: 3) { confirm.tap() }
         XCTAssertTrue(app.buttons["summaryDone"].waitForExistence(timeout: 10))
-        let worked = app.staticTexts["MUSCLES WORKED"]
-        for _ in 0..<4 where !worked.isHittable { app.swipeUp() }
-        XCTAssertTrue(worked.exists)
+        let worked = app.buttons["musclesToggle"]
+        for _ in 0..<4 where !worked.isHittable || worked.frame.maxY > app.buttons["summaryDone"].frame.minY { app.swipeUp() }
+        worked.tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'worked-'")).firstMatch
+            .waitForExistence(timeout: 5))
         shot("34-muscles-worked")
         app.buttons["summaryDone"].tap()
 
         app.tabBars.buttons["Progress"].tap()
-        let still = app.staticTexts["STILL TO HIT THIS WEEK"]
         XCTAssertTrue(app.staticTexts["ESTIMATED STRENGTH"].waitForExistence(timeout: 10))
-        for _ in 0..<4 where !still.isHittable { app.swipeUp() }
-        XCTAssertTrue(still.exists)
-        shot("35-still-to-hit")
+        XCTAssertFalse(app.staticTexts["STILL TO HIT THIS WEEK"].exists)
+        app.swipeUp()
+        shot("35-weekly-sets")
     }
 
     /// Back & biceps pairs a seated cable row with a one-arm dumbbell row: different enough, so no heads-up,
@@ -395,7 +399,9 @@ final class WalkthroughTests: XCTestCase {
         // Demo workouts start fresh, but "Keep both" persists across launches.
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 30))
         app.buttons["Settings"].tap()
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["workoutSettings"].waitForExistence(timeout: 5))
+        app.buttons["workoutSettings"].tap()
+        XCTAssertTrue(app.navigationBars["Workout"].waitForExistence(timeout: 5))
         let reset = app.buttons["resetKeptPairs"]
         for _ in 0..<6 {
             if reset.exists && reset.isHittable { break }
@@ -405,18 +411,21 @@ final class WalkthroughTests: XCTestCase {
             reset.tap()
             XCTAssertTrue(reset.waitForNonExistence(timeout: 5))
         }
+        app.navigationBars["Workout"].buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["Settings"].buttons["Done"].waitForExistence(timeout: 5))
         app.navigationBars["Settings"].buttons["Done"].tap()
         XCTAssertTrue(app.buttons["startWorkout"].waitForExistence(timeout: 30))
-        app.buttons["Do a different day instead"].tap()
-        app.buttons["Back & biceps"].tap()
-        XCTAssertTrue(app.buttons["editToday"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["keepBoth"].exists)
+        app.choose("Back & biceps", from: "changeMenu")
+        XCTAssertTrue(app.buttons["showMuscles"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["tag-biceps"].exists, "Tags stay closed until asked for")
 
+        app.buttons["showMuscles"].tap()
+        XCTAssertTrue(app.buttons["tag-biceps"].waitForExistence(timeout: 5))
         app.buttons["tag-biceps"].tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Brachialis'")).firstMatch.waitForExistence(timeout: 5))
         shot("40-tag-open")
 
-        app.buttons["editToday"].tap()
+        app.choose("Edit today's exercises", from: "changeMenu")
         let row = app.buttons["todayRow-db_row"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         XCTAssertTrue(row.label.contains("Pairs well with Seated cable row"), row.label)
@@ -428,7 +437,7 @@ final class WalkthroughTests: XCTestCase {
         shot("42-changed-for-today")
         app.buttons["undoToday"].tap()
 
-        app.buttons["editToday"].tap()
+        app.choose("Edit today's exercises", from: "changeMenu")
         XCTAssertTrue(row.waitForExistence(timeout: 5), "Undo should restore the dumbbell row")
         XCTAssertTrue(app.buttons["todayAdd"].waitForExistence(timeout: 5))
         app.buttons["todayAdd"].tap()
@@ -437,12 +446,14 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(barbellRow.waitForExistence(timeout: 5))
         XCTAssertTrue(barbellRow.label.contains("Same job as"), barbellRow.label)
         barbellRow.tap()
-        app.buttons["todayDone"].tap()
-        XCTAssertTrue(app.buttons["keepBoth"].waitForExistence(timeout: 5))
+        let keep = app.buttons["todayKeepBoth"].firstMatch
+        for _ in 0..<4 where !(keep.exists && keep.isHittable) { app.swipeUp() }
+        XCTAssertTrue(keep.waitForExistence(timeout: 5))
         shot("43-same-job")
-        app.buttons["keepBoth"].tap()
-        XCTAssertFalse(app.buttons["keepBoth"].waitForExistence(timeout: 2))
+        keep.tap()
+        XCTAssertTrue(keep.waitForNonExistence(timeout: 5))
         shot("44-kept-both")
+        app.buttons["todayDone"].tap()
     }
 
     /// Screen polish: the workout screen, rest timer and Today, at the normal text size and
@@ -510,6 +521,11 @@ final class WalkthroughTests: XCTestCase {
             shot("55-\(label)-progress")
             app.swipeUp()
             shot("56-\(label)-progress-sets")
+
+            // Gyms lists only what has been used; everything else is behind Edit equipment.
+            app.tabBars.buttons["Gyms"].tap()
+            XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'station-'")).firstMatch.waitForExistence(timeout: 10))
+            shot("70-\(label)-gyms")
             app.terminate()
         }
     }
@@ -576,7 +592,146 @@ final class WalkthroughTests: XCTestCase {
         shot("65-largest-summary-lower")
         let muscles = app.descendants(matching: .any)["musclesWorked"].firstMatch
         for _ in 0..<6 where !muscles.isHittable { app.swipeUp(velocity: .slow) }
+        app.buttons["musclesToggle"].tap()
         shot("66-largest-muscles")
+    }
+
+    /// What this build added to the workout and finish screens, at normal and larger text:
+    /// Undo after un-checking a set, removing and adding a set, a note, and "My gym doesn't have this".
+    @MainActor
+    func testNewWorkoutControls() {
+        for (label, size) in [("normal", ""), ("large-text", "UICTContentSizeCategoryAccessibilityL")] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-demoData", "-weightUnit", "lb"] + (size.isEmpty ? [] : ["-UIPreferredContentSizeCategoryName", size])
+            app.launch()
+            XCTAssertTrue(app.buttons["startWorkout"].waitForExistence(timeout: 30))
+            app.buttons["changeMenu"].tap()
+            XCTAssertTrue(app.buttons["Edit today's exercises"].waitForExistence(timeout: 5))
+            shot("71-\(label)-change-menu")
+            app.buttons["Back & biceps"].tap()
+            app.buttons["startWorkout"].tap()
+            let log = app.buttons["logSet"]
+            XCTAssertTrue(log.waitForExistence(timeout: 10))
+
+            app.buttons["addMenu"].tap()
+            XCTAssertTrue(app.buttons["Do this later"].waitForExistence(timeout: 5))
+            shot("72-\(label)-more-menu")
+            app.buttons["Add a note"].tap()
+            let note = app.alerts.textFields.firstMatch
+            XCTAssertTrue(note.waitForExistence(timeout: 5))
+            note.tap()
+            note.typeText("Elbows down")
+            app.alerts.buttons.matching(NSPredicate(format: "label == 'Save'")).firstMatch.tap()
+            XCTAssertTrue(app.buttons["exerciseNote"].waitForExistence(timeout: 5))
+
+            // Un-check a logged set, then put it back with Undo.
+            log.tap()
+            app.endRest()
+            let done = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Set 1 done'")).firstMatch
+            for _ in 0..<6 where !(done.exists && done.isHittable) { app.swipeDown(velocity: .slow) }
+            shot("73-\(label)-logged-set")
+            done.tap()
+            let undo = app.buttons["undoUnlog"]
+            XCTAssertTrue(undo.waitForExistence(timeout: 5))
+            shot("74-\(label)-undo")
+            undo.tap()
+            XCTAssertTrue(done.waitForExistence(timeout: 5), "Undo logs the set again")
+
+            // One set more, then one fewer.
+            let add = app.buttons["addSet"], remove = app.buttons["removeSet"]
+            let count = app.staticTexts.matching(NSPredicate(format: "label MATCHES[c] 'set 2 of [0-9]+'")).firstMatch
+            XCTAssertTrue(count.waitForExistence(timeout: 5))
+            let planned = count.label
+            for _ in 0..<6 where !(add.exists && add.isHittable) { app.swipeUp(velocity: .slow) }
+            add.tap()
+            XCTAssertNotEqual(count.label, planned, "Add a set")
+            for _ in 0..<6 where !(remove.exists && remove.isHittable) { app.swipeUp(velocity: .slow) }
+            remove.tap()
+            XCTAssertEqual(count.label, planned, "Remove a set")
+
+            // Un-check again and swap while Undo is up: the bar must go with the set.
+            for _ in 0..<6 where !(done.exists && done.isHittable) { app.swipeDown(velocity: .slow) }
+            done.tap()
+            XCTAssertTrue(undo.waitForExistence(timeout: 5))
+            let swap = app.buttons["swapExercise"]
+            for _ in 0..<6 where !swap.isHittable { app.swipeDown(velocity: .slow) }
+            swap.tap()
+            let match = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'swap-'")).firstMatch
+            XCTAssertTrue(match.waitForExistence(timeout: 5))
+            match.tap()
+            XCTAssertTrue(log.waitForExistence(timeout: 5))
+            XCTAssertTrue(undo.waitForNonExistence(timeout: 3))
+
+            // The gym lacks this machine: one tap swaps in the closest thing it has.
+            for _ in 0..<6 where !swap.isHittable { app.swipeDown(velocity: .slow) }
+            let before = swap.label
+            app.choose("Do this later", from: "addMenu")
+            for _ in 0..<6 where !swap.isHittable { app.swipeDown(velocity: .slow) }
+            XCTAssertNotEqual(swap.label, before)
+            let next = swap.label
+            swap.tap()
+            let missing = app.buttons["gymMissing"]
+            for _ in 0..<6 where !(missing.exists && missing.isHittable) { app.swipeUp() }
+            XCTAssertTrue(missing.waitForExistence(timeout: 5))
+            shot("75-\(label)-gym-missing")
+            missing.tap()
+            XCTAssertTrue(log.waitForExistence(timeout: 5))
+            XCTAssertNotEqual(swap.label, next)
+
+            // The only logged set was un-checked above, and a workout with none is thrown away.
+            log.tap()
+            app.endRest()
+            app.buttons["finishWorkout"].tap()
+            let confirm = app.buttons["Finish workout"]
+            if confirm.waitForExistence(timeout: 3) { confirm.tap() }
+            XCTAssertTrue(app.buttons["summaryDone"].waitForExistence(timeout: 10))
+            shot("76-\(label)-finish")
+            app.swipeUp()
+            shot("77-\(label)-finish-lower")
+            app.terminate()
+        }
+    }
+
+    /// Settings pages and the first-run screen, at normal and larger text.
+    @MainActor
+    func testSettingsPagesAndFirstRun() {
+        for (label, size) in [("normal", ""), ("large-text", "UICTContentSizeCategoryAccessibilityL")] {
+            let text = size.isEmpty ? [] : ["-UIPreferredContentSizeCategoryName", size]
+            let app = XCUIApplication()
+            app.launchArguments = ["-demoData"] + text
+            app.launch()
+            XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 30))
+            app.buttons["Settings"].tap()
+            XCTAssertTrue(app.buttons["routine"].waitForExistence(timeout: 5))
+            shot("78-\(label)-settings")
+            for (id, title) in [("routine", "Routine"), ("workoutSettings", "Workout"), ("coachSettings", "Coach"),
+                                ("healthSettings", "Apple Health"), ("dataSettings", "Your data")] {
+                let row = app.buttons[id]
+                for _ in 0..<3 where !(row.exists && row.isHittable) { app.swipeUp() }
+                row.tap()
+                XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5), title)
+                shot("79-\(label)-\(id)")
+                app.navigationBars[title].buttons.element(boundBy: 0).tap()
+                XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+            }
+            app.terminate()
+
+            app.launchArguments = ["-demoData", "-setupPreview"] + text
+            app.launch()
+            let choice = app.buttons["welcomeRoutine-upperLower"]
+            XCTAssertTrue(choice.waitForExistence(timeout: 30))
+            XCTAssertTrue(app.buttons["welcomeRoutine-fullBody"].isSelected, "Three days a week suggests full body")
+            shot("79-\(label)-welcome")
+            for _ in 0..<4 where !choice.isHittable { app.swipeUp() }
+            choice.tap()
+            XCTAssertTrue(choice.isSelected)
+            let done = app.buttons["welcomeDone"]
+            for _ in 0..<6 where !done.isHittable { app.swipeUp() }
+            shot("79-\(label)-welcome-lower")
+            done.tap()
+            XCTAssertTrue(app.staticTexts["Upper body"].waitForExistence(timeout: 10))
+            app.terminate()
+        }
     }
 
     /// The library: open a muscle group, then search.
@@ -620,17 +775,32 @@ final class WalkthroughTests: XCTestCase {
 }
 
 extension XCUIApplication {
-    /// Ends the rest countdown early: Set rest on the rest bar, then End rest now.
-    /// The first tap can land while the rest bar is still sliding up, so it tries up to three times.
+    /// Ends the rest countdown early with End rest on the rest bar.
+    /// The first tap can land while the bar is still sliding up, so it tries up to three times.
     func endRest() {
-        let setRest = buttons["setRest"]
-        XCTAssertTrue(setRest.waitForExistence(timeout: 5))
-        let end = buttons["End rest now"]
-        for _ in 0..<3 where !end.exists {
-            setRest.tap()
-            _ = end.waitForExistence(timeout: 2)
+        let end = buttons["endRest"]
+        XCTAssertTrue(end.waitForExistence(timeout: 5))
+        for _ in 0..<3 where end.exists {
+            end.tap()
+            _ = end.waitForNonExistence(timeout: 2)
         }
-        XCTAssertTrue(end.exists)
-        end.tap()
+        XCTAssertFalse(end.exists)
+    }
+
+    /// Opens a menu and picks one of its items.
+    func choose(_ item: String, from menu: String) {
+        XCTAssertTrue(buttons[menu].waitForExistence(timeout: 5))
+        buttons[menu].tap()
+        let choice = buttons[item]
+        XCTAssertTrue(choice.waitForExistence(timeout: 5), item)
+        choice.tap()
+    }
+
+    /// The weight steps are a submenu of the workout's more menu.
+    func openWeightSteps() {
+        buttons["addMenu"].tap()
+        let steps = buttons.matching(NSPredicate(format: "label BEGINSWITH 'Weight steps'")).firstMatch
+        XCTAssertTrue(steps.waitForExistence(timeout: 5))
+        steps.tap()
     }
 }

@@ -264,12 +264,33 @@ final class ExercisePrefs {
     /// The rest countdown you chose for this exercise from the rest timer, in seconds. 0 means none: use the default.
     /// A row made only for this has repLow 0, so it changes no rep range.
     var restSeconds: Int = 0
+    /// Your own note for this exercise at any gym, like "Elbows in, pause at the bottom".
+    var note: String = ""
 
-    init(exerciseID: String, repLow: Int, repHigh: Int, restSeconds: Int = 0) {
+    init(exerciseID: String, repLow: Int, repHigh: Int, restSeconds: Int = 0, note: String = "") {
         self.exerciseID = exerciseID
         self.repLow = repLow
         self.repHigh = repHigh
         self.restSeconds = restSeconds
+        self.note = note
+    }
+}
+
+/// Your routine and training settings, in one row, so they follow you to a new iPhone. See SettingsSync.
+@Model
+final class SavedSettings {
+    var id: UUID = UUID()
+    /// The oldest row is the shared one if two iPhones each made their own before they first synced.
+    var createdAt: Date = Date()
+    var updatedAt: Date = Date()
+    /// A TrainingSettings as JSON.
+    var data: Data?
+
+    init(data: Data) {
+        self.id = UUID()
+        self.createdAt = Date()
+        self.updatedAt = Date()
+        self.data = data
     }
 }
 

@@ -9,7 +9,7 @@ Next Up is a workout log for iPhone and Apple Watch. The short version: your wor
 
 ## What the app stores
 
-Next Up saves your lifting and completed cardio logs (activity, time, duration, optional distance and active calories), exercises, gyms and equipment on your iPhone. When available, private iCloud sync can also keep those records on your other iPhones. An unfinished cardio timer stays on the phone. Routine and device preferences stay local unless you export a backup. Your paired Apple Watch receives workout details, including machine settings, and can hold unsent sets until the phone confirms them. Deleting the app removes its local data. Manage iCloud data in your Apple account settings.
+Next Up saves your lifting and completed cardio logs (activity, time, duration, optional distance and active calories), exercises, gyms and equipment on your iPhone. When available, private iCloud sync can also keep those records on your other iPhones. An unfinished cardio timer stays on the phone. Your routine, training settings and exercise notes sync the same way. Unless you export a backup, other device preferences stay local. Your paired Apple Watch receives workout details, including machine settings, and can hold unsent sets until the phone confirms them. Deleting the app removes its local data. Manage iCloud data in your Apple account settings.
 
 Choose Lighter or Standard to set the first suggested weight. When you upgrade, Next Up converts the old optional setup answer into a starting preference on this iPhone and removes the old answer. The preference is included if you save a backup.
 

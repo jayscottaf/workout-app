@@ -30,6 +30,12 @@ enum Units {
         unit == .kg ? pounds / lbPerKg : pounds
     }
 
+    /// "5.5 miles", or "8.9 km" for people using kilograms. `short` says "mi".
+    static func distance(miles: Double, short: Bool = false, in unit: WeightUnit = current) -> String {
+        let value = String(format: "%.1f", unit == .kg ? miles * 1.609344 : miles)
+        return "\(value) \(unit == .kg ? "km" : short ? "mi" : "miles")"
+    }
+
     /// A weight in the unit shown, back to pounds for saving.
     static func pounds(_ value: Double, from unit: WeightUnit = current) -> Double {
         unit == .kg ? value * lbPerKg : value
@@ -56,6 +62,18 @@ enum Units {
     static func convertStep(_ saved: Double, from old: WeightUnit, to new: WeightUnit) -> Double {
         guard old != new else { return saved }
         return new == .kg ? saved / 2 * lbPerKg : ((saved / lbPerKg * 2) * 100).rounded() / 100
+    }
+
+    /// Like `convertStep`, for steps that may already be in the new unit: only one that is a round number in the
+    /// old unit and not in the new one is moved.
+    static func convertStrayStep(_ saved: Double, from old: WeightUnit, to new: WeightUnit) -> Double {
+        isRound(saved, in: old) && !isRound(saved, in: new) ? convertStep(saved, from: old, to: new) : saved
+    }
+
+    /// Whether a weight in pounds is a whole number of quarters in this unit, as every step offered is.
+    private static func isRound(_ pounds: Double, in unit: WeightUnit) -> Bool {
+        let quarters = (unit == .kg ? pounds / lbPerKg : pounds) * 4
+        return abs(quarters - quarters.rounded()) < 0.01
     }
 
     /// The steps offered in a workout and when adding a machine, in pounds.

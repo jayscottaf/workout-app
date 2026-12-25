@@ -44,7 +44,9 @@ final class IntegrationTests: XCTestCase {
         let settings = app.buttons["Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 30))
         settings.tap()
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["healthSettings"].waitForExistence(timeout: 5))
+        app.buttons["healthSettings"].tap()
+        XCTAssertTrue(app.navigationBars["Apple Health"].waitForExistence(timeout: 5))
         let help = app.buttons["openHealth"]
         for _ in 0..<6 {
             if help.exists && help.isHittable { break }
@@ -67,7 +69,9 @@ final class IntegrationTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-demoData", "-setupPreview", "-failFirstLog"]
         app.launch()
-        XCTAssertTrue(app.buttons["welcomeDone"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["welcomeRoutine-fullBody"].waitForExistence(timeout: 30))
+        let welcomeDone = app.buttons["welcomeDone"]
+        for _ in 0..<5 where !welcomeDone.isHittable { app.swipeUp() }
         XCTAssertTrue(app.segmentedControls["welcomeUnit"].exists)
         XCTAssertTrue(app.segmentedControls["startingLoad"].exists)
         app.buttons["welcomeDone"].tap()
@@ -128,7 +132,10 @@ final class IntegrationTests: XCTestCase {
         app.buttons["finishWorkout"].tap()
         app.buttons["Finish workout"].tap()
         XCTAssertTrue(app.buttons["summaryDone"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Back extension"].exists)
+        let sets = app.buttons["whatYouDid"]
+        for _ in 0..<5 where !sets.isHittable || sets.frame.maxY > app.buttons["summaryDone"].frame.minY { app.swipeUp() }
+        sets.tap()
+        XCTAssertTrue(app.staticTexts["Back extension"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Back extension machine"].exists)
     }
 
@@ -240,11 +247,9 @@ final class IntegrationTests: XCTestCase {
         machine.tap()
         XCTAssertTrue(app.staticTexts["Back extension machine"].waitForExistence(timeout: 5))
         // Newly added equipment is already last. Later must still show the next unfinished exercise.
-        let later = app.buttons["doLater"]
-        XCTAssertTrue(later.isHittable)
         let swap = app.buttons["swapExercise"]
         let before = swap.label
-        later.tap()
+        app.choose("Do this later", from: "addMenu")
         XCTAssertNotEqual(swap.label, before)
         XCTAssertTrue(app.buttons["logSet"].isHittable)
         let machineInPlan = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Back extension machine, exercise'"))

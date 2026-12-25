@@ -216,6 +216,14 @@ enum Planner {
         return options
     }
 
+    /// What to do instead when this gym turns out not to have the exercise's equipment at all.
+    /// nil when it needs no equipment or nothing else here does the job.
+    static func replacement(whenMissing exercise: ExerciseDef, gym: GymInfo?, history: History, excluding: Set<String> = []) -> ExerciseDef? {
+        guard var gym, exercise.equipment != EquipmentCatalog.bodyweightID else { return nil }
+        gym.equipment.removeAll { $0.matches(exercise.equipment) }
+        return swapOptions(for: exercise, gym: gym, history: history, excluding: excluding).first?.exercise
+    }
+
     // MARK: recently used
 
     /// Exercises you have logged lately, for "Recently used" at the top of Add and Swap.
@@ -267,7 +275,7 @@ enum Planner {
                 let amount = exercise.isAssisted ? "\(Fmt.lb(lastSet.weight)) help × \(lastSet.reps)" : SetCount.amount(weight: lastSet.weight, count: lastSet.reps, timed: exercise.isTimed)
                 return "\(name) · last time \(amount)"
             }
-            return station?.confirmed == false ? "\(name) · check availability" : "\(name) · first time here"
+            return "\(name) · first time here"
         case .freeWeight:
             if let lastSet { return "Free weight · same history at every gym · \(Fmt.lb(lastSet.weight)) × \(lastSet.reps)" }
             return "Free weight · no history yet"

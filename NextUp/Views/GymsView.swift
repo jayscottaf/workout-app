@@ -3,6 +3,11 @@ import SwiftData
 
 /// Each gym with its own equipment. Machines keep separate history per gym; free weights share one.
 struct GymsView: View {
+    /// Changes when custom exercises arrive from iCloud, so their names are drawn again.
+    private let catalogVersion: Int
+
+    init(catalogVersion: Int) { self.catalogVersion = catalogVersion }
+
     /// Redraws every weight when pounds or kilograms is changed in Settings.
     @AppStorage(Units.key) private var weightUnit = WeightUnit.lb.rawValue
     @Environment(\.modelContext) private var context
@@ -13,14 +18,11 @@ struct GymsView: View {
 
     @State private var selectedID: UUID?
     @State private var showAddGym = false
-    @State private var showAddEquipment = false
     @State private var editing: Equipment?
     @State private var renaming = false
     @State private var nameDraft = ""
     @State private var confirmDelete = false
-    @State private var browsingGym: Gym?
-    @State private var group: MuscleGroup?
-    @State private var query = ""
+    @State private var editingList: Gym?
 
     private var currentGym: Gym? { gyms.first { $0.id.uuidString == currentGymID } ?? gyms.first }
     private var selected: Gym? { gyms.first { $0.id == selectedID } ?? currentGym }
@@ -44,10 +46,7 @@ struct GymsView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(gyms) { item in
-                            Button(item.name) {
-                                // Tapping the gym already shown opens its equipment list.
-                                if item.id == gym?.id { browsingGym = item } else { selectedID = item.id }
-                            }
+                            Button(item.name) { selectedID = item.id }
                             .accessibilityIdentifier("gymChip-\(item.name)")
                                 .buttonStyle(ChipButtonStyle(fill: item.id == gym?.id ? Theme.volt : Theme.surface,
                                                              foreground: item.id == gym?.id ? Theme.onVolt : Theme.text))
@@ -57,55 +56,36 @@ struct GymsView: View {
 
                 if let gym {
                     gymCard(gym)
-                    Button { browsingGym = gym } label: {
-                        Label("Browse all equipment", systemImage: "magnifyingglass")
-                            .scaledFont(16, weight: .bold)
-                            .foregroundStyle(Theme.onVolt)
-                            .frame(maxWidth: .infinity, minHeight: 52)
-                            .background(Theme.volt, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("chooseEquipment")
-                    EquipmentFilterBar(group: $group, query: $query)
-                    let types = EquipmentDirectory.matching(query, group: group, gym: gym.info)
-                    let ids = Set(types.map(\.id))
-                    let filtered = gym.items.filter { ids.contains($0.type?.catalogID ?? $0.typeID) }
+                    let known = gym.items.filter { isKnown($0, in: gym, counts: counts) }
                         .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-                    let shared = filtered.filter { $0.type?.category != .machine }
-                    let machines = filtered.filter { $0.type?.category == .machine }
-                    if filtered.isEmpty {
-                        Text("No matching equipment at this gym. Tap Add equipment to find more.")
+                    let shared = known.filter { $0.type?.category != .machine }
+                    let machines = known.filter { $0.type?.category == .machine }
+                    if known.isEmpty {
+                        Text("Nothing to set up. Pick any machine during a workout and it shows up here, with its settings and history.")
+                            .scaledFont(15)
                             .foregroundStyle(Theme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .card()
+                    }
+                    if !machines.isEmpty {
+                        section("Machines you've used here", machines, counts: counts)
                     }
                     if !shared.isEmpty {
                         section("Free weights and body weight", shared, counts: counts)
                     }
-                    if !machines.isEmpty {
-                        section("Machines · tracked separately here", machines, counts: counts)
+                    if !known.isEmpty {
+                        Text("Tap one to change its weight steps or your settings, like the seat height.")
+                            .scaledFont(13)
+                            .foregroundStyle(Theme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    let hidden = gym.allEquipment.filter { $0.disabledAt != nil }
-                    if !hidden.isEmpty {
-                        DisclosureGroup("Removed equipment (\(hidden.count))") {
-                            ForEach(hidden) { item in
-                                Button("Restore \(item.name)") {
-                                    item.disabledAt = nil
-                                    item.confirmed = true
-                                    context.saveOrReport()
-                                }
-                                .frame(minHeight: 44)
-                            }
-                        }
-                        .padding(.horizontal)
-                    }
-                    Button("Add equipment") { showAddEquipment = true }
-                        .scaledFont(15, weight: .bold)
+                    Button("Edit equipment") { editingList = gym }
+                        .scaledFont(15, weight: .semibold)
                         .foregroundStyle(Theme.volt)
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
+                        .frame(minHeight: 44)
                         .buttonStyle(.plain)
-                    Text("Tap a station to edit settings. In Browse all equipment, mark a machine unavailable to leave it out of suggestions. Your history stays intact.")
-                        .scaledFont(13)
-                        .foregroundStyle(Theme.muted)
+                        .accessibilityHint("Everything this gym could have. Most useful for a home gym.")
+                        .accessibilityIdentifier("editEquipment")
                 } else {
                     Text("Add your first gym to get suggestions that match its equipment.")
                         .foregroundStyle(Theme.muted)
@@ -125,10 +105,7 @@ struct GymsView: View {
                 selectedID = gym.id
             }
         }
-        .sheet(isPresented: $showAddEquipment) {
-            if let gym { AddEquipmentSheet(gym: gym) }
-        }
-        .sheet(item: $browsingGym) { item in
+        .sheet(item: $editingList) { item in
             GymEquipmentSheet(gym: item)
         }
         .sheet(item: $editing) { item in
@@ -165,7 +142,7 @@ struct GymsView: View {
         return layout {
             VStack(alignment: .leading, spacing: 3) {
                 Text(gym.name).scaledFont(17, weight: .bold)
-                Text("\(isCurrent ? "You are training here" : "Not your current gym") · \(gym.items.count) pieces of equipment")
+                Text(isCurrent ? "You are training here" : "Not your current gym")
                     .scaledFont(13)
                     .foregroundStyle(Theme.muted)
             }
@@ -216,14 +193,12 @@ struct GymsView: View {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.name).scaledFont(16, weight: .semibold)
-                                if !item.confirmed && (counts[item.id] ?? 0) == 0 {
-                                    Text("Assumed available").scaledFont(12).foregroundStyle(Theme.amber)
-                                } else if item.preferred {
-                                    Text("Preferred").scaledFont(12).foregroundStyle(Theme.volt)
-                                }
                                 Text("\(item.type?.loading ?? "Equipment") · \(Fmt.lb(item.increment)) steps\(item.stackOffset > 0 ? " from \(Fmt.weight(item.stackOffset))" : "")")
                                     .scaledFont(13)
                                     .foregroundStyle(Theme.muted)
+                                if !item.notes.isEmpty {
+                                    Text(item.notes).scaledFont(13).foregroundStyle(Theme.text).lineLimit(2)
+                                }
                                 if count > 0, dynamicTypeSize.isAccessibilitySize { sessions }
                             }
                             Spacer(minLength: 8)
@@ -233,14 +208,31 @@ struct GymsView: View {
                                 .foregroundStyle(Theme.faint)
                         }
                         .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
                         .frame(minHeight: 60)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("station-\(item.typeID)")
                 }
             }
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
+    }
+
+    /// Worth listing: you have logged on it, saved something about it, or added it yourself.
+    /// The rest of a gym's equipment is only assumed, so it stays out of the way under Edit equipment.
+    private func isKnown(_ item: Equipment, in gym: Gym, counts: [UUID: Int]) -> Bool {
+        (counts[item.id] ?? 0) > 0 || !item.notes.isEmpty || isAdjusted(item) || item.stackStart != nil || item.barWeight != nil
+            || item.typeID.hasPrefix(CustomEquipment.prefix)
+            // A second one of the same machine is always added by hand.
+            || gym.items.filter { $0.typeID == item.typeID }.count > 1
+    }
+
+    /// Renamed, or with weight steps of its own.
+    private func isAdjusted(_ item: Equipment) -> Bool {
+        guard let type = item.type else { return true }
+        return item.name != type.name || abs(item.increment - type.step) > 0.01
     }
 
     /// How many finished sessions used each piece of equipment.
@@ -280,62 +272,6 @@ struct AddGymSheet: View {
                     }
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
-            }
-        }
-    }
-}
-
-struct AddEquipmentSheet: View {
-    let gym: Gym
-    @State private var group: MuscleGroup?
-    @State private var query = ""
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.modelContext) private var context
-    @State private var newMachine = false
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    EquipmentFilterBar(group: $group, query: $query)
-                    let types = EquipmentDirectory.matching(query, group: group, gym: gym.info)
-                    if types.isEmpty { Text("No matches. Try a different name or muscle group.").foregroundStyle(.secondary) }
-                    ForEach(types) { type in
-                        let have = gym.items.filter { $0.info.matches(type.id) }.count
-                        Button {
-                            if have == 0 {
-                                Store.setHas(type, true, gym: gym, context: context)
-                                return
-                            }
-                            let item = Equipment(typeID: type.id, name: "\(type.name) \(have + 1)",
-                                                 increment: type.step)
-                            context.insert(item)
-                            item.gym = gym
-                            context.saveOrReport()
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(type.name).foregroundStyle(Theme.text)
-                                    Text(type.loading).font(.footnote).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                if have > 0 {
-                                    Text("\(have) added").font(.footnote).foregroundStyle(.secondary)
-                                }
-                                Image(systemName: "plus.circle.fill").foregroundStyle(Theme.volt)
-                            }
-                        }
-                    }
-                    Button("Add a machine that is not listed") { newMachine = true }
-                } footer: {
-                    Text("Add the same machine twice if the gym has two that feel different. Each keeps its own history.")
-                }
-            }
-            .navigationTitle("Add to \(gym.name)")
-            .navigationBarTitleDisplayMode(.inline)
-            .sheet(isPresented: $newMachine) { NewMachineSheet(gym: gym) }
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
     }
@@ -397,6 +333,14 @@ struct EquipmentEditSheet: View {
                 } footer: {
                     Text("Shown on the workout screen whenever you use this at this gym.")
                 }
+                if equipment.type?.category == .machine {
+                    Section {
+                        Button("This gym has another one") { addAnother() }
+                            .accessibilityIdentifier("addAnother")
+                    } footer: {
+                        Text("For two of the same machine that feel different. Each keeps its own history.")
+                    }
+                }
                 Section {
                     Button("Remove from this gym", role: .destructive) {
                         let store = context
@@ -422,9 +366,21 @@ struct EquipmentEditSheet: View {
             }
         }
     }
+
+    private func addAnother() {
+        guard let gym = equipment.gym, let type = equipment.type else { return }
+        let have = gym.items.filter { $0.typeID == equipment.typeID }.count
+        let item = Equipment(typeID: equipment.typeID, name: "\(type.name) \(have + 1)", increment: equipment.increment)
+        context.insert(item)
+        item.gym = gym
+        // So it is listed on the Gyms tab before its first set.
+        item.confirmed = true
+        context.saveOrReport()
+        dismiss()
+    }
 }
 
-/// Shared by gym setup, equipment management and the in-workout picker.
+/// Shared by Edit equipment and the in-workout picker.
 private struct EquipmentFilterBar: View {
     @Binding var group: MuscleGroup?
     @Binding var query: String
@@ -472,7 +428,7 @@ private struct EquipmentFilterBar: View {
     }
 }
 
-/// Every gym can browse the catalog. During a workout the row is a single action.
+/// The whole catalog. During a workout a row uses that machine; from the Gyms tab it says whether the gym has it.
 struct GymEquipmentSheet: View {
     let gym: Gym
     var onUse: ((ExerciseDef) -> Void)? = nil
@@ -483,7 +439,6 @@ struct GymEquipmentSheet: View {
     @State private var picking: EquipmentType?
     @State private var group: MuscleGroup?
     @State private var latest: [EquipmentDirectory.Usage: Date] = [:]
-    @State private var managing: EquipmentType?
     @State private var query = ""
 
     var body: some View {
@@ -493,6 +448,12 @@ struct GymEquipmentSheet: View {
             let sections = EquipmentDirectory.sections(matches, recentIDs: recentIDs, query: query)
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if onUse == nil {
+                        Text("Ticked equipment is used for suggestions here. You don't have to keep this up to date: it's mostly for a home gym. Settings and history are kept either way.")
+                            .scaledFont(14)
+                            .foregroundStyle(Theme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     EquipmentFilterBar(group: $group, query: $query)
                     if matches.isEmpty {
                         ContentUnavailableView {
@@ -514,18 +475,6 @@ struct GymEquipmentSheet: View {
             }
             .screen()
             .onAppear { loadRecent() }
-            .confirmationDialog(managing?.name ?? "Equipment", isPresented: Binding(
-                get: { managing != nil }, set: { if !$0 { managing = nil } }
-            ), titleVisibility: .visible, presenting: managing) { type in
-                if saved(type) {
-                    Button("Unavailable here") { Store.setHas(type, false, gym: gym, context: context) }
-                } else {
-                    Button("Save at this gym") { Store.setHas(type, true, gym: gym, context: context) }
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: { _ in
-                Text("This affects suggestions at \(gym.name) only. Your machine settings and history are kept.")
-            }
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle("\(gym.name) equipment")
             .navigationBarTitleDisplayMode(.inline)
@@ -605,23 +554,18 @@ struct GymEquipmentSheet: View {
         }
     }
 
-    private func managementStatus(_ type: EquipmentType) -> String {
-        let stations = gym.items.filter { ($0.type?.catalogID ?? $0.typeID) == type.id }
-        if stations.isEmpty { return "Save for suggestions" }
-        return stations.contains(where: \.confirmed) ? "Saved here" : "Suggested equipment"
-    }
-
     private func equipmentRow(_ type: EquipmentType) -> some View {
         let working = onUse != nil
-        // Only gym settings needs inventory status. Avoid looking up every station on each search keystroke.
-        let status = working ? "" : managementStatus(type)
+        // Only Edit equipment needs it. Avoid looking up every station on each search keystroke.
+        let has = !working && saved(type)
         return Button {
             if working {
                 let choices = exercises(for: type)
                 if choices.count == 1, let exercise = choices.first { use(exercise) }
                 else { picking = type }
             } else {
-                managing = type
+                Store.setHas(type, !has, gym: gym, context: context)
+                Haptics.tap()
             }
         } label: {
             HStack(spacing: 12) {
@@ -629,20 +573,21 @@ struct GymEquipmentSheet: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(type.name).scaledFont(16, weight: .semibold)
                     Text(type.loading).scaledFont(13).foregroundStyle(Theme.muted)
-                    if !working {
-                        Text(status).scaledFont(12, weight: .medium).foregroundStyle(Theme.muted)
-                    }
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
-                Image(systemName: working ? "chevron.right" : "ellipsis")
-                    .font(.footnote.bold()).foregroundStyle(Theme.muted)
+                if working {
+                    Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(Theme.muted)
+                } else {
+                    Image(systemName: has ? "checkmark.circle.fill" : "circle")
+                        .scaledFont(22).foregroundStyle(has ? Theme.volt : Theme.faint)
+                }
             }
             .padding(.vertical, 13)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(working ? "Use \(type.name) in this workout" : "\(type.name), \(status)")
+        .accessibilityLabel(working ? "Use \(type.name) in this workout" : "\(type.name), \(has ? "at this gym" : "not at this gym")")
         .accessibilityValue(type.loading)
         .accessibilityIdentifier(working ? "useEquipment-\(type.id)" : "manageEquipment-\(type.id)")
     }

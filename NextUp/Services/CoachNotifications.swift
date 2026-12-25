@@ -19,7 +19,6 @@ enum CoachSetting {
     static let lastSentKey = "coachLastSent"
 
     static let idPrefix = "coach-"
-    static let previewID = "coach-preview"
 
     static var minuteOfDay: Int {
         UserDefaults.standard.object(forKey: timeKey) as? Int ?? defaultTime
@@ -144,24 +143,6 @@ final class CoachNotifications: NSObject, ObservableObject, UNUserNotificationCe
         }
     }
 
-    /// Sends one nudge in a few seconds so you can see what they look like. Each tap shows a different one.
-    func sendSample(workouts: [Workout], cardioDates: [Date]) {
-        let history = Store.history(workouts)
-        let nextDay = Rotation.nextDay(history: history)
-        let now = Date()
-        let lastTrained = (workouts.map(\.startedAt) + cardioDates).max() ?? now.addingTimeInterval(-3 * 86_400)
-        let context = Coach.context(history: history, nextDay: nextDay, lastTrained: lastTrained, at: now,
-                                   cardioDates: Self.goalCardio(cardioDates), weeklyGoal: Self.weeklyGoal)
-        let count = defaults.integer(forKey: "coachSampleCount")
-        defaults.set(count + 1, forKey: "coachSampleCount")
-        let message = Coach.message(step: count % 2 == 0 ? 0 : 1, rotation: count / 2, context: context)
-        let center = UNUserNotificationCenter.current()
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 2, repeats: false)
-        Task {
-            try? await center.add(UNNotificationRequest(identifier: CoachSetting.previewID, content: Self.content(message), trigger: trigger))
-        }
-    }
-
     /// The weekly goal and which cardio counts toward it, the same as the streak on the Today screen.
     private static var weeklyGoal: Int { UserDefaults.standard.object(forKey: "weeklyGoal") as? Int ?? 3 }
     private static func goalCardio(_ dates: [Date]) -> [Date] {
@@ -193,10 +174,9 @@ final class CoachNotifications: NSObject, ObservableObject, UNUserNotificationCe
         let title = request.content.title
         let body = request.content.body
         let quick = request.content.userInfo["quick"] as? Bool ?? false
-        let isPreview = request.identifier == CoachSetting.previewID
         DispatchQueue.main.async {
             if isCoach {
-                if !isPreview { UserDefaults.standard.set(true, forKey: CoachSetting.tappedKey) }
+                UserDefaults.standard.set(true, forKey: CoachSetting.tappedKey)
                 MainActor.assumeIsolated {
                     CoachNotifications.shared.opened = CoachCard(title: title, body: body, quick: quick)
                 }
@@ -205,11 +185,10 @@ final class CoachNotifications: NSObject, ObservableObject, UNUserNotificationCe
         }
     }
 
-    /// While the app is open nothing pops up (as before), except the sample you asked for in Settings.
+    /// While the app is open nothing pops up.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             willPresent notification: UNNotification,
                                             withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        let options: UNNotificationPresentationOptions = notification.request.identifier == CoachSetting.previewID ? [.banner, .sound] : []
-        DispatchQueue.main.async { completionHandler(options) }
+        DispatchQueue.main.async { completionHandler([]) }
     }
 }

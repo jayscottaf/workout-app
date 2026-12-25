@@ -550,6 +550,27 @@ final class WalkthroughTests: XCTestCase {
             shot("70-\(label)-gyms")
             app.terminate()
         }
+
+        // A saved machine note wraps beside Swap and Later instead of pushing Log set down.
+        let app = XCUIApplication()
+        app.launchArguments = ["-demoData"]
+        app.launch()
+        XCTAssertTrue(app.buttons["startWorkout"].waitForExistence(timeout: 30))
+        app.choose("Back & biceps", from: "changeMenu")
+        app.buttons["startWorkout"].tap()
+        let note = app.buttons["machineNotes"], swap = app.buttons["swapExercise"]
+        XCTAssertTrue(note.waitForExistence(timeout: 10))
+        note.tap()
+        let field = app.alerts.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("Seat 4, back pad 2")
+        app.alerts.buttons.matching(NSPredicate(format: "label == 'Save'")).firstMatch.tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(note.label.contains("Seat 4, back pad 2"), note.label)
+        XCTAssertEqual(note.frame.midY, swap.frame.midY, accuracy: 6, "The note should stay on the buttons' line")
+        XCTAssertTrue(app.buttons["logSet"].isHittable)
+        shot("59-saved-machine-note")
     }
 
     /// The strength chart's dates at larger text, on a lift with sessions close together. The rule is unit tested; this is to look at.

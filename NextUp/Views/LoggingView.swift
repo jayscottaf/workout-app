@@ -407,6 +407,17 @@ struct LoggingView: View {
                         swapButton(entry)
                         laterButton(entry, entries: entries)
                     }
+                    // A saved note such as "Seat 4, back pad 2" wraps beside the buttons, so Log set stays where it was.
+                    // A longer one gets its own line below, where more of it shows.
+                    if savedNote(entry).count <= 30 {
+                        HStack(spacing: 8) {
+                            machineNotes(entry)
+                                .multilineTextAlignment(.leading)
+                                .frame(idealWidth: 100, maxWidth: .infinity, alignment: .leading)
+                            swapButton(entry)
+                            laterButton(entry, entries: entries)
+                        }
+                    }
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 8) {
                             swapButton(entry)
@@ -609,6 +620,10 @@ struct LoggingView: View {
     private func stationDetail(_ machine: Equipment, last: SetRecord?) -> String {
         let amount = last.map { "Last \(Fmt.lb($0.weight)) × \($0.reps)" } ?? "First visit"
         return [amount, "\(Fmt.lb(machine.increment)) steps", machine.notes].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private func savedNote(_ entry: ExerciseEntry) -> String {
+        entry.equipmentID.flatMap { id in gym?.allEquipment.first { $0.id == id } }?.notes ?? ""
     }
 
     /// Your settings for this machine at this gym ("Seat 4, back pad 2"), or a bench's pad height ("Pad height 3").

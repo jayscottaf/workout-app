@@ -329,11 +329,6 @@ struct LoggingView: View {
                 let current = entries[position]
                 let others = entries.filter { $0.id != current.id && !$0.isDone }
                 Section(current.name) {
-                    if !current.isDone, !others.isEmpty {
-                        Button { doLater(current, entries: entries) } label: {
-                            Label("Do this later", systemImage: "clock.arrow.circlepath")
-                        }
-                    }
                     stepMenu(current)
                     if let exercise = current.exercise {
                         Button { editNote(exercise) } label: {
@@ -367,7 +362,7 @@ struct LoggingView: View {
                 .background(Theme.surface, in: Circle())
         }
         .menuOrder(.fixed)
-        .accessibilityLabel("More: add an exercise, do this later, weight steps, note, superset or remove")
+        .accessibilityLabel("More: add an exercise, weight steps, note, superset or remove")
         .accessibilityIdentifier("addMenu")
     }
 
@@ -410,9 +405,29 @@ struct LoggingView: View {
                         machineNotes(entry)
                         Spacer(minLength: 0)
                         swapButton(entry)
+                        laterButton(entry, entries: entries)
+                    }
+                    // A saved note such as "Seat 4, back pad 2" wraps beside the buttons, so Log set stays where it was.
+                    // A longer one gets its own line below, where more of it shows.
+                    if dynamicTypeSize <= .large, savedNote(entry).count <= 30 {
+                        HStack(spacing: 8) {
+                            machineNotes(entry)
+                                .multilineTextAlignment(.leading)
+                                .frame(idealWidth: 100, maxWidth: .infinity, alignment: .leading)
+                            swapButton(entry)
+                            laterButton(entry, entries: entries)
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
+                            swapButton(entry)
+                            laterButton(entry, entries: entries)
+                        }
+                        machineNotes(entry)
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         swapButton(entry)
+                        laterButton(entry, entries: entries)
                         machineNotes(entry)
                     }
                 }
@@ -529,6 +544,21 @@ struct LoggingView: View {
         .accessibilityIdentifier("swapExercise")
     }
 
+    /// Only while there is something else to do first.
+    @ViewBuilder
+    private func laterButton(_ entry: ExerciseEntry, entries: [ExerciseEntry]) -> some View {
+        if !entry.isDone, entries.contains(where: { $0.id != entry.id && !$0.isDone }) {
+            Button { doLater(entry, entries: entries) } label: {
+                Label("Later", systemImage: "clock.arrow.circlepath")
+            }
+            .buttonStyle(SmallChipStyle())
+            .accessibilityLabel("Do \(entry.name) later")
+            .accessibilityHint("Moves it to the end of the workout")
+            .accessibilityInputLabels(["Later"])
+            .accessibilityIdentifier("doLater")
+        }
+    }
+
     private func setButtonLabel(_ text: String) -> some View {
         Text(text)
             .scaledFont(14, weight: .semibold)
@@ -538,7 +568,7 @@ struct LoggingView: View {
             .contentShape(Rectangle())
     }
 
-    /// "Do this later": the machine is busy. The exercise goes to the end and the next unfinished one comes up.
+    /// "Later": the machine is busy. The exercise goes to the end and the next unfinished one comes up.
     private func doLater(_ entry: ExerciseEntry, entries: [ExerciseEntry]) {
         // A freshly added exercise is already last. Move focus as well as the row,
         // skipping finished exercises and wrapping to earlier unfinished work.
@@ -590,6 +620,10 @@ struct LoggingView: View {
     private func stationDetail(_ machine: Equipment, last: SetRecord?) -> String {
         let amount = last.map { "Last \(Fmt.lb($0.weight)) × \($0.reps)" } ?? "First visit"
         return [amount, "\(Fmt.lb(machine.increment)) steps", machine.notes].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private func savedNote(_ entry: ExerciseEntry) -> String {
+        entry.equipmentID.flatMap { id in gym?.allEquipment.first { $0.id == id } }?.notes ?? ""
     }
 
     /// Your settings for this machine at this gym ("Seat 4, back pad 2"), or a bench's pad height ("Pad height 3").
@@ -1368,17 +1402,30 @@ struct RestBar: View {
                 HStack(spacing: 8) {
                     countdown.fixedSize()
                     Spacer(minLength: 0)
-                    buttons
+                    addTime
+                    setRest
+                    endRest
                 }
+                // At larger text, two rows, so the bar leaves room for Log set.
                 VStack(alignment: .leading, spacing: 6) {
-                    countdown
-                    HStack(spacing: 8) { buttons }
+                    HStack(spacing: 8) {
+                        countdown.fixedSize()
+                        Spacer(minLength: 0)
+                        endRest
+                    }
+                    HStack(spacing: 8) {
+                        addTime
+                        setRest
+                    }
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     countdown
-                    buttons
+                    addTime
+                    setRest
+                    endRest
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16)
         }
         .padding(.bottom, 6)
@@ -1390,13 +1437,14 @@ struct RestBar: View {
         RestCountdown(clock: rest.clock)
     }
 
-    @ViewBuilder
-    private var buttons: some View {
+    private var addTime: some View {
         Button("+15 s") { rest.add(seconds: 15) }
             .buttonStyle(SmallChipStyle(fill: Theme.line))
             .accessibilityLabel("Add 15 seconds of rest")
-        if !exercises.isEmpty { setRest }
-        // For when you are ready before the countdown is.
+    }
+
+    /// For when you are ready before the countdown is.
+    private var endRest: some View {
         Button("End rest") { rest.stop() }
             .buttonStyle(SmallChipStyle(fill: Theme.voltDim, foreground: Theme.volt))
             .accessibilityIdentifier("endRest")
@@ -1415,7 +1463,12 @@ struct RestBar: View {
     }
 
     /// Pick how long to rest after this exercise. The time is remembered for it, so next time it starts there.
+    @ViewBuilder
     private var setRest: some View {
+        if !exercises.isEmpty { setRestMenu }
+    }
+
+    private var setRestMenu: some View {
         Menu {
             // The list is short, so everything fits above the rest bar without scrolling.
             if hasCustom {

@@ -59,8 +59,12 @@ final class MarketingShotsTests: XCTestCase {
             app.openWeightSteps(); sleep(1)
             shot("m11-steps-menu")
             // Close the menu without picking anything.
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
-            sleep(1)
+            // The first tap can close only the steps list and leave the menu it came from open.
+            for _ in 0..<3 {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+                sleep(1)
+                if app.buttons["logSet"].isHittable { break }
+            }
         }
 
         // Log a set: rest timer comes up, then Set rest menu.

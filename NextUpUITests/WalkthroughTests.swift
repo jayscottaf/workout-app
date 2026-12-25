@@ -35,7 +35,7 @@ final class WalkthroughTests: XCTestCase {
         let swap = app.buttons["swapExercise"]
         XCTAssertTrue(swap.isHittable)
         let firstExercise = swap.label
-        app.choose("Do this later", from: "addMenu")
+        app.buttons["doLater"].tap()
         XCTAssertNotEqual(swap.label, firstExercise)
         XCTAssertTrue(app.buttons["logSet"].waitForExistence(timeout: 5))
         shot("02a-later")
@@ -425,7 +425,7 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Brachialis'")).firstMatch.waitForExistence(timeout: 5))
         shot("40-tag-open")
 
-        app.choose("Edit today's exercises", from: "changeMenu")
+        app.buttons["editToday"].tap()
         let row = app.buttons["todayRow-db_row"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         XCTAssertTrue(row.label.contains("Pairs well with Seated cable row"), row.label)
@@ -468,7 +468,29 @@ final class WalkthroughTests: XCTestCase {
             shot("50-\(label)-today")
             app.swipeUp()
             shot("51-\(label)-today-scrolled")
-            app.swipeDown()
+
+            // Optional exercises share Log cardio's line, and open under it.
+            let optional = app.buttons["optionalExercises"], cardio = app.buttons["logCardio"]
+            for _ in 0..<4 where !(optional.exists && optional.isHittable) { app.swipeUp(velocity: .slow) }
+            XCTAssertTrue(optional.isHittable && cardio.exists)
+            if label == "normal" {
+                XCTAssertEqual(optional.frame.midY, cardio.frame.midY, accuracy: 1, "They should share one line")
+            }
+            XCTAssertLessThanOrEqual(optional.frame.maxX, app.frame.maxX - 16, "It must stay on the screen at \(label) size")
+            optional.tap()
+            let add = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add ' AND label ENDSWITH 'to today\\'s workout'")).firstMatch
+            XCTAssertTrue(add.waitForExistence(timeout: 5))
+            for _ in 0..<4 where !add.isHittable { app.swipeUp(velocity: .slow) }
+            add.tap()
+            XCTAssertTrue(optional.label.contains("1 added"), optional.label)
+            shot("51-\(label)-today-optional-open")
+            let remove = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove ' AND label ENDSWITH 'from today\\'s workout'")).firstMatch
+            remove.tap()
+            for _ in 0..<4 where !optional.isHittable { app.swipeDown(velocity: .slow) }
+            optional.tap()
+            let start = app.buttons["startWorkout"]
+            for _ in 0..<6 where !start.isHittable { app.swipeDown() }
+            for _ in 0..<4 where !start.isHittable { app.swipeUp(velocity: .slow) }
 
             app.buttons["startWorkout"].tap()
             XCTAssertTrue(app.buttons["logSet"].waitForExistence(timeout: 10))
@@ -522,12 +544,33 @@ final class WalkthroughTests: XCTestCase {
             app.swipeUp()
             shot("56-\(label)-progress-sets")
 
-            // Gyms lists only what has been used; everything else is behind Edit equipment.
+            // Gyms lists only what has been used; everything else is behind Browse all equipment.
             app.tabBars.buttons["Gyms"].tap()
             XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'station-'")).firstMatch.waitForExistence(timeout: 10))
             shot("70-\(label)-gyms")
             app.terminate()
         }
+
+        // A saved machine note wraps beside Swap and Later instead of pushing Log set down.
+        let app = XCUIApplication()
+        app.launchArguments = ["-demoData"]
+        app.launch()
+        XCTAssertTrue(app.buttons["startWorkout"].waitForExistence(timeout: 30))
+        app.choose("Back & biceps", from: "changeMenu")
+        app.buttons["startWorkout"].tap()
+        let note = app.buttons["machineNotes"], swap = app.buttons["swapExercise"]
+        XCTAssertTrue(note.waitForExistence(timeout: 10))
+        note.tap()
+        let field = app.alerts.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("Seat 4, back pad 2")
+        app.alerts.buttons.matching(NSPredicate(format: "label == 'Save'")).firstMatch.tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(note.label.contains("Seat 4, back pad 2"), note.label)
+        XCTAssertEqual(note.frame.midY, swap.frame.midY, accuracy: 6, "The note should stay on the buttons' line")
+        XCTAssertTrue(app.buttons["logSet"].isHittable)
+        shot("59-saved-machine-note")
     }
 
     /// The strength chart's dates at larger text, on a lift with sessions close together. The rule is unit tested; this is to look at.
@@ -614,7 +657,7 @@ final class WalkthroughTests: XCTestCase {
             XCTAssertTrue(log.waitForExistence(timeout: 10))
 
             app.buttons["addMenu"].tap()
-            XCTAssertTrue(app.buttons["Do this later"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["Add a note"].waitForExistence(timeout: 5))
             shot("72-\(label)-more-menu")
             app.buttons["Add a note"].tap()
             let note = app.alerts.textFields.firstMatch
@@ -665,7 +708,9 @@ final class WalkthroughTests: XCTestCase {
             // The gym lacks this machine: one tap swaps in the closest thing it has.
             for _ in 0..<6 where !swap.isHittable { app.swipeDown(velocity: .slow) }
             let before = swap.label
-            app.choose("Do this later", from: "addMenu")
+            let later = app.buttons["doLater"]
+            for _ in 0..<4 where !later.isHittable { app.swipeUp(velocity: .slow) }
+            later.tap()
             for _ in 0..<6 where !swap.isHittable { app.swipeDown(velocity: .slow) }
             XCTAssertNotEqual(swap.label, before)
             let next = swap.label

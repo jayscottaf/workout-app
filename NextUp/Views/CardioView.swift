@@ -1,6 +1,8 @@
 import SwiftUI
 
-struct CardioActions: View {
+/// Log cardio, with an optional second button beside it. Where both do not fit on one line (larger text), they stack.
+struct CardioActions<Beside: View>: View {
+    @ViewBuilder var beside: Beside
     @EnvironmentObject private var health: HealthService
     @State private var showing = false
 
@@ -10,28 +12,41 @@ struct CardioActions: View {
                 Text("Cardio could not load. Your original file is preserved. Reopen Next Up to retry.")
                     .foregroundStyle(Theme.amber)
             }
-            Button { showing = true } label: {
+            ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
-                    Image(systemName: health.journal.timer?.kind.symbol ?? "figure.run")
-                    if let timer = health.journal.timer {
-                        Text(timer.end == nil ? "View timer" : "Finish cardio")
-                        TimelineView(.periodic(from: .now, by: 1)) { tick in
-                            Text(clock(timer.seconds(at: tick.date))).monospacedDigit()
-                        }
-                    } else {
-                        Text("Log cardio")
-                    }
+                    logButton
+                    beside
                 }
-                .scaledFont(15, weight: .bold)
-                .foregroundStyle(Theme.blue)
-                .padding(.horizontal, 16).frame(minHeight: 44)
-                .background(Theme.blueDim, in: Capsule())
-                .contentShape(Capsule())
+                VStack(alignment: .leading, spacing: 8) {
+                    logButton
+                    beside
+                }
             }
-            .buttonStyle(.plain).disabled(health.loadFailed).accessibilityIdentifier("logCardio")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .sheet(isPresented: $showing) { CardioSheet(timer: health.journal.timer) }
+    }
+
+    private var logButton: some View {
+        Button { showing = true } label: {
+            HStack(spacing: 8) {
+                Image(systemName: health.journal.timer?.kind.symbol ?? "figure.run")
+                if let timer = health.journal.timer {
+                    Text(timer.end == nil ? "View timer" : "Finish cardio")
+                    TimelineView(.periodic(from: .now, by: 1)) { tick in
+                        Text(clock(timer.seconds(at: tick.date))).monospacedDigit()
+                    }
+                } else {
+                    Text("Log cardio")
+                }
+            }
+            .scaledFont(15, weight: .bold)
+            .foregroundStyle(Theme.blue)
+            .padding(.horizontal, 16).frame(minHeight: 44)
+            .background(Theme.blueDim, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain).disabled(health.loadFailed).accessibilityIdentifier("logCardio")
     }
 }
 

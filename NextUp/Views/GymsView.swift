@@ -56,6 +56,7 @@ struct GymsView: View {
 
                 if let gym {
                     gymCard(gym)
+                    browseRow(gym)
                     let known = gym.items.filter { isKnown($0, in: gym, counts: counts) }
                         .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
                     let shared = known.filter { $0.type?.category != .machine }
@@ -79,13 +80,6 @@ struct GymsView: View {
                             .foregroundStyle(Theme.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    Button("Edit equipment") { editingList = gym }
-                        .scaledFont(15, weight: .semibold)
-                        .foregroundStyle(Theme.volt)
-                        .frame(minHeight: 44)
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Everything this gym could have. Most useful for a home gym.")
-                        .accessibilityIdentifier("editEquipment")
                 } else {
                     Text("Add your first gym to get suggestions that match its equipment.")
                         .foregroundStyle(Theme.muted)
@@ -132,6 +126,36 @@ struct GymsView: View {
             }
             Button("Keep it", role: .cancel) {}
         }
+    }
+
+    /// The full list, with search and muscle groups. One quiet row, so the machines you use stay in view.
+    private func browseRow(_ gym: Gym) -> some View {
+        Button { editingList = gym } label: {
+            HStack(spacing: 12) {
+                // The largest text needs the room, so "equipment" stays in one piece.
+                if !dynamicTypeSize.isAccessibilitySize {
+                    Image(systemName: "magnifyingglass")
+                        .scaledFont(15, weight: .bold)
+                        .foregroundStyle(Theme.volt)
+                        .accessibilityHidden(true)
+                }
+                Text("Browse all equipment")
+                    .scaledFont(16, weight: .semibold)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .scaledFont(12, weight: .heavy)
+                    .foregroundStyle(Theme.faint)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(minHeight: 52)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Search or pick a muscle group to see everything this gym could have")
+        .accessibilityIdentifier("editEquipment")
     }
 
     private func gymCard(_ gym: Gym) -> some View {
@@ -193,7 +217,7 @@ struct GymsView: View {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.name).scaledFont(16, weight: .semibold)
-                                Text("\(item.type?.loading ?? "Equipment") · \(Fmt.lb(item.increment)) steps\(item.stackOffset > 0 ? " from \(Fmt.weight(item.stackOffset))" : "")")
+                                AmountText("\(item.type?.loading ?? "Equipment") · \(Fmt.lb(item.increment)) steps\(item.stackOffset > 0 ? " from \(Fmt.weight(item.stackOffset))" : "")")
                                     .scaledFont(13)
                                     .foregroundStyle(Theme.muted)
                                 if !item.notes.isEmpty {
@@ -221,7 +245,7 @@ struct GymsView: View {
     }
 
     /// Worth listing: you have logged on it, saved something about it, or added it yourself.
-    /// The rest of a gym's equipment is only assumed, so it stays out of the way under Edit equipment.
+    /// The rest of a gym's equipment is only assumed, so it stays out of the way under Browse all equipment.
     private func isKnown(_ item: Equipment, in gym: Gym, counts: [UUID: Int]) -> Bool {
         (counts[item.id] ?? 0) > 0 || !item.notes.isEmpty || isAdjusted(item) || item.stackStart != nil || item.barWeight != nil
             || item.typeID.hasPrefix(CustomEquipment.prefix)
@@ -380,7 +404,7 @@ struct EquipmentEditSheet: View {
     }
 }
 
-/// Shared by Edit equipment and the in-workout picker.
+/// Shared by Browse all equipment and the in-workout picker.
 private struct EquipmentFilterBar: View {
     @Binding var group: MuscleGroup?
     @Binding var query: String
@@ -556,7 +580,7 @@ struct GymEquipmentSheet: View {
 
     private func equipmentRow(_ type: EquipmentType) -> some View {
         let working = onUse != nil
-        // Only Edit equipment needs it. Avoid looking up every station on each search keystroke.
+        // Only Browse all equipment needs it. Avoid looking up every station on each search keystroke.
         let has = !working && saved(type)
         return Button {
             if working {

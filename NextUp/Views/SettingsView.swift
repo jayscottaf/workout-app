@@ -22,7 +22,10 @@ struct SettingsView: View {
                     row("Apple Health", health.access == .nothingOn ? "Needs a look" : health.connected ? "Connected" : "Not connected",
                         "heart", id: "healthSettings") { HealthSettings() }
                     row("Your data", "Backup, export and import", "externaldrive", id: "dataSettings") {
-                        Form { ExportSection() }
+                        Form {
+                            ExportSection()
+                            UsageSection()
+                        }
                             .navigationTitle("Your data")
                             .navigationBarTitleDisplayMode(.inline)
                     }
@@ -86,6 +89,22 @@ struct SettingsView: View {
         let version = info?["CFBundleShortVersionString"] as? String ?? "?"
         let build = info?["CFBundleVersion"] as? String ?? "?"
         return "\(version) (build \(build))"
+    }
+}
+
+/// The switch for anonymous counts, saying exactly what they are. Keep it matching UsageEvent and docs/privacy.md.
+struct UsageSection: View {
+    @AppStorage(Usage.enabledKey) private var on = false
+
+    var body: some View {
+        Section {
+            Toggle("Share anonymous usage", isOn: Binding(get: { on }, set: { Usage.setOn($0) }))
+                .accessibilityIdentifier("shareUsage")
+        } header: {
+            Text("Usage")
+        } footer: {
+            Text("Counts of opening the app (once a day), finishing setup with the routine and days per week picked, workouts started (full or 20 minutes), finished (rough sets and minutes) or discarded, swaps, missing machines and cardio logged, with the app and iOS version. They go to TelemetryDeck under a random ID.\n\nNever your exercises, weights, notes, gyms, name or anything from Apple Health.")
+        }
     }
 }
 

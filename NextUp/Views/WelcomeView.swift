@@ -60,10 +60,16 @@ struct WelcomeView: View {
                     Text("Choose Lighter if you're unsure. You can change every suggestion.")
                         .scaledFont(15).foregroundStyle(Theme.muted)
                 }.card()
+                // Above the button, so it has been on screen before counting starts.
+                Text("Next Up shares anonymous counts, like workouts finished, to help improve the app. You can turn that off in Settings, Your data.")
+                    .scaledFont(14).foregroundStyle(Theme.muted)
                 Button("See today's plan") {
                     RoutineStore.shared.use(chosen)
                     weeklyGoal = daysPerWeek
                     onDone()
+                    Usage.firstScreenDone()
+                    Usage.opened()
+                    Usage.count(.setupFinished(routine: chosen.id, daysPerWeek: daysPerWeek))
                 }
                     .buttonStyle(PrimaryButtonStyle()).accessibilityIdentifier("welcomeDone")
                 Text("You can change any of this later in Settings.")

@@ -50,6 +50,7 @@ Apple Intelligence can reword the recap. The planner always supplies the next ta
 | Larger Text | The logging screen puts the active set first for larger text. Logging and editing give weight and reps separate rows when needed so a weight like 127.5 stays readable. |
 | iCloud | Workouts, gyms, exercises, exercise notes, the routine and training settings sync through your private iCloud when it is on for the app. A new iPhone takes the settings already in iCloud. Notification and coach choices stay on each phone. |
 | Privacy | Review the share text before choosing a recipient. Previous sets and the next plan are opt-in. The app and website policies are in docs/privacy.md and site/privacy.html. |
+| Anonymous usage | On once first setup is done (its last screen says so), off in Settings > Your data. iPhones set up before it existed stay off until switched on. `NextUp/Core/UsageEvent.swift` lists everything that can be sent. It goes to TelemetryDeck, only from release builds, and only once `Usage.appID` is set. |
 
 A top set can offer a one-step change while logging. Accept it to change the next set or keep the current weight.
 When a save fails, keep the app open and use Retry save. If the saved database cannot open, logging stays paused.

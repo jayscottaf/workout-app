@@ -24,6 +24,8 @@ struct TodayView: View {
 
     @State private var includeAbs = false
     @State private var extras: [String] = []
+    /// Whether the optional exercises are open under their button.
+    @State private var showAddOns = false
     @State private var dayOverride: DayType?
     @State private var showSettings = false
     @State private var showHealthFix = false
@@ -71,9 +73,12 @@ struct TodayView: View {
                     hero(day: day, plan: plan, history: history, gym: gym, overrides: overrides)
                 }
                 weekCard(status)
-                CardioActions()
-                if active == nil {
-                    addOns(day: day, plan: plan, history: history, gym: gym)
+                let offer = active == nil ? addOns(plan: plan, history: history, gym: gym) : nil
+                CardioActions {
+                    if offer != nil { addOnsButton }
+                }
+                if let offer, showAddOns {
+                    addOnList(offer, history: history, gym: gym)
                 }
                 if showsRecapRow { recapRow }
                 cardioCard
@@ -429,6 +434,7 @@ struct TodayView: View {
         let workout = Store.start(plan: plan, day: day, quick: quick, gym: gym, context: context)
         includeAbs = false
         extras = []
+        showAddOns = false
         dayOverride = nil
         customPlan = nil
         openTag = nil
@@ -522,37 +528,65 @@ struct TodayView: View {
 
     // MARK: add-ons
 
-    @ViewBuilder
-    private func addOns(day: DayType, plan: [PlannedExercise], history: History, gym: Gym?) -> some View {
+    /// What can be added to today: abs when they are due, and ideas for muscles that have been left out. nil when there is nothing to offer.
+    private func addOns(plan: [PlannedExercise], history: History, gym: Gym?) -> (abs: Bool, ideas: [ExerciseIdea])? {
         let absOffered = includeAbs || Rotation.absDue(history: history, everyDays: absEveryDays)
         let basePlanIDs = Set(plan.filter { $0.exercise.muscle != .abs }.map(\.exercise.id))
         let ideas = Planner.ideas(history: history, gym: gym?.info, plannedExerciseIDs: basePlanIDs)
+        return absOffered || !ideas.isEmpty ? (abs: absOffered, ideas: ideas) : nil
+    }
 
-        if absOffered || !ideas.isEmpty {
-            let count = extras.count + (includeAbs ? 1 : 0)
-            DisclosureGroup(count == 0 ? "Optional exercises" : "Optional exercises · \(count) added") {
-                if absOffered {
-                    addOnRow(title: "Add abs today", detail: absDetail(history: history, gym: gym), isOn: includeAbs,
-                             label: "abs") {
-                        includeAbs.toggle()
-                    }
+    /// Sits beside Log cardio and fills the rest of its line.
+    private var addOnsButton: some View {
+        let count = extras.count + (includeAbs ? 1 : 0)
+        return Button {
+            withAnimation(.easeInOut(duration: 0.2)) { showAddOns.toggle() }
+        } label: {
+            HStack(spacing: 4) {
+                Text(count == 0 ? "Optional exercises" : "Optional · \(count) added")
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.down")
+                    .scaledFont(11, weight: .heavy)
+                    .foregroundStyle(Theme.volt)
+                    .rotationEffect(.degrees(showAddOns ? 180 : 0))
+            }
+            .scaledFont(15, weight: .semibold)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .background(Theme.surface, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(count == 0 ? "Optional exercises" : "Optional exercises, \(count) added")
+        .accessibilityHint(showAddOns ? "Hides them" : "Shows what you could add today")
+        .accessibilityIdentifier("optionalExercises")
+    }
+
+    private func addOnList(_ offer: (abs: Bool, ideas: [ExerciseIdea]), history: History, gym: Gym?) -> some View {
+        VStack(spacing: 0) {
+            if offer.abs {
+                addOnRow(title: "Add abs today", detail: absDetail(history: history, gym: gym), isOn: includeAbs,
+                         label: "abs") {
+                    includeAbs.toggle()
                 }
-                ForEach(Array(ideas.enumerated()), id: \.element.exercise.id) { index, idea in
-                    if absOffered || index > 0 {
-                        Rectangle().fill(Theme.line).frame(height: 1)
-                    }
-                    addOnRow(title: idea.title, detail: idea.detail, isOn: extras.contains(idea.exercise.id),
-                             label: idea.exercise.name) {
-                        if let position = extras.firstIndex(of: idea.exercise.id) {
-                            extras.remove(at: position)
-                        } else {
-                            extras.append(idea.exercise.id)
-                        }
+            }
+            ForEach(Array(offer.ideas.enumerated()), id: \.element.exercise.id) { index, idea in
+                if offer.abs || index > 0 {
+                    Rectangle().fill(Theme.line).frame(height: 1)
+                }
+                addOnRow(title: idea.title, detail: idea.detail, isOn: extras.contains(idea.exercise.id),
+                         label: idea.exercise.name) {
+                    if let position = extras.firstIndex(of: idea.exercise.id) {
+                        extras.remove(at: position)
+                    } else {
+                        extras.append(idea.exercise.id)
                     }
                 }
             }
-            .card()
         }
+        .card(padding: 4)
     }
 
     private func absDetail(history: History, gym: Gym?) -> String {

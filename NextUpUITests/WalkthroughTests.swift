@@ -468,7 +468,28 @@ final class WalkthroughTests: XCTestCase {
             shot("50-\(label)-today")
             app.swipeUp()
             shot("51-\(label)-today-scrolled")
-            app.swipeDown()
+
+            // Optional exercises share Log cardio's line, and open under it.
+            let optional = app.buttons["optionalExercises"], cardio = app.buttons["logCardio"]
+            for _ in 0..<4 where !(optional.exists && optional.isHittable) { app.swipeUp(velocity: .slow) }
+            XCTAssertTrue(optional.isHittable && cardio.exists)
+            if label == "normal" {
+                XCTAssertEqual(optional.frame.midY, cardio.frame.midY, accuracy: 1, "They should share one line")
+            }
+            XCTAssertLessThanOrEqual(optional.frame.maxX, app.frame.maxX - 16, "It must stay on the screen at \(label) size")
+            optional.tap()
+            let add = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add ' AND label ENDSWITH 'to today\\'s workout'")).firstMatch
+            XCTAssertTrue(add.waitForExistence(timeout: 5))
+            for _ in 0..<4 where !add.isHittable { app.swipeUp(velocity: .slow) }
+            add.tap()
+            XCTAssertTrue(optional.label.contains("1 added"), optional.label)
+            shot("51-\(label)-today-optional-open")
+            let remove = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove ' AND label ENDSWITH 'from today\\'s workout'")).firstMatch
+            remove.tap()
+            for _ in 0..<4 where !optional.isHittable { app.swipeDown(velocity: .slow) }
+            optional.tap()
+            let start = app.buttons["startWorkout"]
+            for _ in 0..<6 where !start.isHittable { app.swipeDown() }
 
             app.buttons["startWorkout"].tap()
             XCTAssertTrue(app.buttons["logSet"].waitForExistence(timeout: 10))

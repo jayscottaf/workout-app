@@ -409,7 +409,7 @@ struct LoggingView: View {
                     }
                     // A saved note such as "Seat 4, back pad 2" wraps beside the buttons, so Log set stays where it was.
                     // A longer one gets its own line below, where more of it shows.
-                    if savedNote(entry).count <= 30 {
+                    if dynamicTypeSize <= .large, savedNote(entry).count <= 30 {
                         HStack(spacing: 8) {
                             machineNotes(entry)
                                 .multilineTextAlignment(.leading)

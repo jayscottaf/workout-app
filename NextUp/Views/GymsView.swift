@@ -132,10 +132,13 @@ struct GymsView: View {
     private func browseRow(_ gym: Gym) -> some View {
         Button { editingList = gym } label: {
             HStack(spacing: 12) {
-                Image(systemName: "magnifyingglass")
-                    .scaledFont(15, weight: .bold)
-                    .foregroundStyle(Theme.volt)
-                    .accessibilityHidden(true)
+                // The largest text needs the room, so "equipment" stays in one piece.
+                if !dynamicTypeSize.isAccessibilitySize {
+                    Image(systemName: "magnifyingglass")
+                        .scaledFont(15, weight: .bold)
+                        .foregroundStyle(Theme.volt)
+                        .accessibilityHidden(true)
+                }
                 Text("Browse all equipment")
                     .scaledFont(16, weight: .semibold)
                     .multilineTextAlignment(.leading)
@@ -145,6 +148,7 @@ struct GymsView: View {
                     .foregroundStyle(Theme.faint)
             }
             .padding(.horizontal, 16)
+            .padding(.vertical, 8)
             .frame(minHeight: 52)
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             .contentShape(Rectangle())

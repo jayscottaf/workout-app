@@ -570,9 +570,11 @@ struct TodayView: View {
             }
             .scaledFont(15, weight: .semibold)
             .padding(.horizontal, 14)
+            .padding(.vertical, 6)
             .frame(minHeight: 44)
-            .background(Theme.surface, in: Capsule())
-            .contentShape(Capsule())
+            // Looks like a capsule on one line, and keeps two lines of large text off the curve.
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(count == 0 ? "Optional exercises" : "Optional exercises, \(count) added")

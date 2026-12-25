@@ -329,11 +329,6 @@ struct LoggingView: View {
                 let current = entries[position]
                 let others = entries.filter { $0.id != current.id && !$0.isDone }
                 Section(current.name) {
-                    if !current.isDone, !others.isEmpty {
-                        Button { doLater(current, entries: entries) } label: {
-                            Label("Do this later", systemImage: "clock.arrow.circlepath")
-                        }
-                    }
                     stepMenu(current)
                     if let exercise = current.exercise {
                         Button { editNote(exercise) } label: {
@@ -367,7 +362,7 @@ struct LoggingView: View {
                 .background(Theme.surface, in: Circle())
         }
         .menuOrder(.fixed)
-        .accessibilityLabel("More: add an exercise, do this later, weight steps, note, superset or remove")
+        .accessibilityLabel("More: add an exercise, weight steps, note, superset or remove")
         .accessibilityIdentifier("addMenu")
     }
 
@@ -410,9 +405,18 @@ struct LoggingView: View {
                         machineNotes(entry)
                         Spacer(minLength: 0)
                         swapButton(entry)
+                        laterButton(entry, entries: entries)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
+                            swapButton(entry)
+                            laterButton(entry, entries: entries)
+                        }
+                        machineNotes(entry)
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         swapButton(entry)
+                        laterButton(entry, entries: entries)
                         machineNotes(entry)
                     }
                 }
@@ -529,6 +533,19 @@ struct LoggingView: View {
         .accessibilityIdentifier("swapExercise")
     }
 
+    /// Only while there is something else to do first.
+    @ViewBuilder
+    private func laterButton(_ entry: ExerciseEntry, entries: [ExerciseEntry]) -> some View {
+        if !entry.isDone, entries.contains(where: { $0.id != entry.id && !$0.isDone }) {
+            Button { doLater(entry, entries: entries) } label: {
+                Label("Later", systemImage: "clock.arrow.circlepath")
+            }
+            .buttonStyle(SmallChipStyle())
+            .accessibilityLabel("Do \(entry.name) later. Moves it to the end of the workout")
+            .accessibilityIdentifier("doLater")
+        }
+    }
+
     private func setButtonLabel(_ text: String) -> some View {
         Text(text)
             .scaledFont(14, weight: .semibold)
@@ -538,7 +555,7 @@ struct LoggingView: View {
             .contentShape(Rectangle())
     }
 
-    /// "Do this later": the machine is busy. The exercise goes to the end and the next unfinished one comes up.
+    /// "Later": the machine is busy. The exercise goes to the end and the next unfinished one comes up.
     private func doLater(_ entry: ExerciseEntry, entries: [ExerciseEntry]) {
         // A freshly added exercise is already last. Move focus as well as the row,
         // skipping finished exercises and wrapping to earlier unfinished work.

@@ -35,7 +35,7 @@ final class WalkthroughTests: XCTestCase {
         let swap = app.buttons["swapExercise"]
         XCTAssertTrue(swap.isHittable)
         let firstExercise = swap.label
-        app.choose("Do this later", from: "addMenu")
+        app.buttons["doLater"].tap()
         XCTAssertNotEqual(swap.label, firstExercise)
         XCTAssertTrue(app.buttons["logSet"].waitForExistence(timeout: 5))
         shot("02a-later")
@@ -425,7 +425,7 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Brachialis'")).firstMatch.waitForExistence(timeout: 5))
         shot("40-tag-open")
 
-        app.choose("Edit today's exercises", from: "changeMenu")
+        app.buttons["editToday"].tap()
         let row = app.buttons["todayRow-db_row"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         XCTAssertTrue(row.label.contains("Pairs well with Seated cable row"), row.label)
@@ -635,7 +635,7 @@ final class WalkthroughTests: XCTestCase {
             XCTAssertTrue(log.waitForExistence(timeout: 10))
 
             app.buttons["addMenu"].tap()
-            XCTAssertTrue(app.buttons["Do this later"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["Add a note"].waitForExistence(timeout: 5))
             shot("72-\(label)-more-menu")
             app.buttons["Add a note"].tap()
             let note = app.alerts.textFields.firstMatch
@@ -686,7 +686,9 @@ final class WalkthroughTests: XCTestCase {
             // The gym lacks this machine: one tap swaps in the closest thing it has.
             for _ in 0..<6 where !swap.isHittable { app.swipeDown(velocity: .slow) }
             let before = swap.label
-            app.choose("Do this later", from: "addMenu")
+            let later = app.buttons["doLater"]
+            for _ in 0..<4 where !later.isHittable { app.swipeUp(velocity: .slow) }
+            later.tap()
             for _ in 0..<6 where !swap.isHittable { app.swipeDown(velocity: .slow) }
             XCTAssertNotEqual(swap.label, before)
             let next = swap.label

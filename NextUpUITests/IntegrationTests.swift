@@ -249,7 +249,7 @@ final class IntegrationTests: XCTestCase {
         // Newly added equipment is already last. Later must still show the next unfinished exercise.
         let swap = app.buttons["swapExercise"]
         let before = swap.label
-        app.choose("Do this later", from: "addMenu")
+        app.buttons["doLater"].tap()
         XCTAssertNotEqual(swap.label, before)
         XCTAssertTrue(app.buttons["logSet"].isHittable)
         let machineInPlan = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Back extension machine, exercise'"))

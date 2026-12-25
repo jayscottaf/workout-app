@@ -293,29 +293,45 @@ struct TodayView: View {
         let muscles = MuscleMap.targets(ids)
         if !muscles.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        showMuscles.toggle()
-                        if !showMuscles { openTag = nil }
+                // At the largest text Edit goes underneath, so the muscles keep their width.
+                let row = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+                                                             : AnyLayout(HStackLayout(spacing: 8))
+                row {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            showMuscles.toggle()
+                            if !showMuscles { openTag = nil }
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text(muscles.map(\.title).joined(separator: ", "))
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                                .multilineTextAlignment(.leading)
+                            Image(systemName: "chevron.down")
+                                .scaledFont(9, weight: .heavy)
+                                .rotationEffect(.degrees(showMuscles ? 180 : 0))
+                        }
+                        .scaledFont(13, weight: .semibold)
+                        .foregroundStyle(Theme.onVoltSoft)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
-                } label: {
-                    HStack(spacing: 5) {
-                        Text(muscles.map(\.title).joined(separator: ", "))
-                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                            .multilineTextAlignment(.leading)
-                        Image(systemName: "chevron.down")
-                            .scaledFont(9, weight: .heavy)
-                            .rotationEffect(.degrees(showMuscles ? 180 : 0))
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Works " + muscles.map(\.title).joined(separator: ", "))
+                    .accessibilityHint(showMuscles ? "Hides the details" : "Shows which exercise works what")
+                    .accessibilityIdentifier("showMuscles")
+                    if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                    Button { editingToday = true } label: {
+                        Text("Edit")
+                            .scaledFont(13, weight: .bold)
+                            .fixedSize()
+                            .frame(minWidth: 44, minHeight: 44, alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+                            .contentShape(Rectangle())
                     }
-                    .scaledFont(13, weight: .semibold)
-                    .foregroundStyle(Theme.onVoltSoft)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Edit the exercises for today")
+                    .accessibilityIdentifier("editToday")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Works " + muscles.map(\.title).joined(separator: ", "))
-                .accessibilityHint(showMuscles ? "Hides the details" : "Shows which exercise works what")
-                .accessibilityIdentifier("showMuscles")
                 if showMuscles {
                 FlowLayout(spacing: 6) {
                     ForEach(muscles, id: \.self) { muscle in

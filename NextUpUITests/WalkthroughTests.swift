@@ -544,7 +544,7 @@ final class WalkthroughTests: XCTestCase {
             app.swipeUp()
             shot("56-\(label)-progress-sets")
 
-            // Gyms lists only what has been used; everything else is behind Edit equipment.
+            // Gyms lists only what has been used; everything else is behind Browse all equipment.
             app.tabBars.buttons["Gyms"].tap()
             XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'station-'")).firstMatch.waitForExistence(timeout: 10))
             shot("70-\(label)-gyms")

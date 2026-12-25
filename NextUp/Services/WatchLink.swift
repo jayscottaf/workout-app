@@ -318,6 +318,7 @@ final class WatchLink: NSObject, ObservableObject {
               let exercise = ExerciseCatalog.exercise(exerciseID) else { return }
         Store.swap(entry, to: exercise, in: workout, gym: gym(for: workout), history: Store.history(fetchWorkouts()),
                    overrides: overrides(), context: context)
+        Usage.count(.exerciseSwapped)
     }
 
     /// Everything this gym can do that is not already in the workout, grouped by muscle.

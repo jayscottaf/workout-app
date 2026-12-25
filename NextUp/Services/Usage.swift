@@ -11,8 +11,15 @@ enum Usage {
     private static let userKey = "usageID"
     private static let queueKey = "usageQueue"
     private static let openedKey = "usageOpened"
-    private static let endpoint = URL(string: "https://nom.telemetrydeck.com/v2/")!
-    private static var sending = false
+    private static let endpoint = URL(string: "https://nom.telemetrydeck.com/v2/namespace/com.nextup/")!
+    private static var sending: Task<Void, Never>?
+    /// No cookies or cache, and plain headers: the usual ones would add the phone's languages and exact system build.
+    private static let session: URLSession = {
+        let plain = URLSessionConfiguration.ephemeral
+        plain.httpCookieStorage = nil
+        plain.httpAdditionalHeaders = ["User-Agent": "NextUp", "Accept-Language": "en"]
+        return URLSession(configuration: plain)
+    }()
     private static var defaults: UserDefaults { .standard }
 
     private static let allowed: Bool = {
@@ -35,6 +42,7 @@ enum Usage {
     static func setOn(_ on: Bool) {
         defaults.set(on, forKey: enabledKey)
         guard !on else { return }
+        sending?.cancel()
         for key in [userKey, queueKey, openedKey] { defaults.removeObject(forKey: key) }
     }
 
@@ -83,19 +91,21 @@ enum Usage {
 
     private static func send() {
         let batch = queue
-        guard !sending, !batch.isEmpty, let body = try? JSONEncoder().encode(batch) else { return }
-        sending = true
+        guard sending == nil, !batch.isEmpty, let body = try? JSONEncoder().encode(batch) else { return }
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.httpBody = body
         request.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
-        Task {
-            let status = ((try? await URLSession.shared.data(for: request))?.1 as? HTTPURLResponse)?.statusCode
-            sending = false
-            // 422 means it will never be accepted. Anything else is tried again with the next count or launch.
-            guard status == 200 || status == 422, isOn else { return }
+        sending = Task {
+            let status = ((try? await session.data(for: request))?.1 as? HTTPURLResponse)?.statusCode ?? 0
+            sending = nil
+            let sent = (200..<300).contains(status)
+            // Refused for good, so sending it again would only hold up later counts. Anything else is tried again
+            // with the next count or launch.
+            let refused = [400, 401, 403, 404, 413, 422, 501, 505].contains(status)
+            guard sent || refused, isOn else { return }
             queue = queue.filter { !batch.contains($0) }
-            if status == 200 { send() }
+            if sent { send() }
         }
     }
 }

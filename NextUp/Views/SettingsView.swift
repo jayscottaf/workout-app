@@ -103,7 +103,7 @@ struct UsageSection: View {
         } header: {
             Text("Usage")
         } footer: {
-            Text("Counts of opening the app (once a day), finishing setup and the routine picked, workouts started, finished (with rough length) or discarded, swaps, missing machines and cardio logged, with the app and iOS version. They go to TelemetryDeck under a random ID.\n\nNever your exercises, weights, notes, gyms, name or anything from Apple Health.")
+            Text("Counts of opening the app (once a day), finishing setup with the routine and days per week picked, workouts started (full or 20 minutes), finished (rough sets and minutes) or discarded, swaps, missing machines and cardio logged, with the app and iOS version. They go to TelemetryDeck under a random ID.\n\nNever your exercises, weights, notes, gyms, name or anything from Apple Health.")
         }
     }
 }

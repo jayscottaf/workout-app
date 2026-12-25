@@ -24,7 +24,13 @@ enum Usage {
         #endif
     }()
 
-    static var isOn: Bool { defaults.object(forKey: enabledKey) as? Bool ?? true }
+    static var isOn: Bool { defaults.bool(forKey: enabledKey) }
+
+    /// The first screen says that counts are shared, so finishing it turns them on. An iPhone set up before that
+    /// line existed was never told, and stays off until its owner turns the switch on.
+    static func firstScreenDone() {
+        if defaults.object(forKey: enabledKey) == nil { defaults.set(true, forKey: enabledKey) }
+    }
 
     static func setOn(_ on: Bool) {
         defaults.set(on, forKey: enabledKey)
@@ -38,7 +44,7 @@ enum Usage {
     }
 
     static func opened(now: Date = Date()) {
-        guard allowed, isOn, defaults.bool(forKey: WelcomeView.seenKey) else { return }
+        guard allowed, isOn else { return }
         if let last = defaults.object(forKey: openedKey) as? Date, Calendar.current.isDate(last, inSameDayAs: now) {
             send()
         } else {
@@ -48,8 +54,7 @@ enum Usage {
     }
 
     private static func add(_ event: UsageEvent) {
-        // Nothing is counted before the first screen, which says that counts are shared.
-        guard allowed, isOn, defaults.bool(forKey: WelcomeView.seenKey) else { return }
+        guard allowed, isOn else { return }
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "?"
         let build = info?["CFBundleVersion"] as? String ?? "?"

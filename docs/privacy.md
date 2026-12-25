@@ -3,7 +3,7 @@
 
 # Next Up: Workout Log App privacy policy
 
-Last updated: December 18, 2026
+Last updated: December 24, 2026
 
 Next Up is a workout log for iPhone and Apple Watch. The short version: your workouts stay on your devices and in your own iCloud. The app has no accounts, no ads and no tracking. It shares anonymous usage counts to help improve the app, which you can turn off.
 

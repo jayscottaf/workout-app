@@ -64,6 +64,7 @@ struct WelcomeView: View {
                     RoutineStore.shared.use(chosen)
                     weeklyGoal = daysPerWeek
                     onDone()
+                    Usage.firstScreenDone()
                     Usage.count(.setupFinished(routine: chosen.id, daysPerWeek: daysPerWeek))
                 }
                     .buttonStyle(PrimaryButtonStyle()).accessibilityIdentifier("welcomeDone")

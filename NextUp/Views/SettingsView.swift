@@ -94,7 +94,7 @@ struct SettingsView: View {
 
 /// The switch for anonymous counts, saying exactly what they are. Keep it matching UsageEvent and docs/privacy.md.
 struct UsageSection: View {
-    @AppStorage(Usage.enabledKey) private var on = true
+    @AppStorage(Usage.enabledKey) private var on = false
 
     var body: some View {
         Section {

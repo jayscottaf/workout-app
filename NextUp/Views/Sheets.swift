@@ -115,7 +115,7 @@ struct SwapSheet: View {
                                                 .background(Theme.volt, in: RoundedRectangle(cornerRadius: 6))
                                         }
                                     }
-                                    Text(option.detail)
+                                    AmountText(option.detail)
                                         .scaledFont(13)
                                         .foregroundStyle(Theme.muted)
                                         .multilineTextAlignment(.leading)

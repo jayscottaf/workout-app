@@ -127,6 +127,18 @@ extension Store {
     }
 }
 
+/// Icon and words side by side. A list's own style wraps the second line under the icon at larger text.
+struct RowLabelStyle: LabelStyle {
+    @ScaledMetric private var iconWidth: CGFloat = 28
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 14) {
+            configuration.icon.frame(width: iconWidth)
+            configuration.title
+        }
+    }
+}
+
 /// Settings section: save or send your whole history as a spreadsheet file.
 struct ExportSection: View {
     @EnvironmentObject private var health: HealthService
@@ -145,7 +157,7 @@ struct ExportSection: View {
             Button {
                 do { file = ExportFile(url: try Store.writeExport(workouts)) } catch { failed = true }
             } label: {
-                Label("Export workouts (CSV)", systemImage: "square.and.arrow.up")
+                Label("Export workouts (CSV)", systemImage: "square.and.arrow.up").labelStyle(RowLabelStyle())
             }
             .disabled(workouts.isEmpty)
             .accessibilityIdentifier("exportCSV")
@@ -153,7 +165,7 @@ struct ExportSection: View {
                 restoring = false
                 picking = true
             } label: {
-                Label("Import from Strong or Hevy", systemImage: "square.and.arrow.down")
+                Label("Import from Strong or Hevy", systemImage: "square.and.arrow.down").labelStyle(RowLabelStyle())
             }
             .accessibilityIdentifier("importCSV")
             Button {
@@ -166,14 +178,14 @@ struct ExportSection: View {
                     backup = BackupFile(data: try JSONEncoder().encode(WorkoutBackup(context: context)))
                 } catch { importMessage = error.localizedDescription }
             } label: {
-                Label("Save a backup", systemImage: "externaldrive")
+                Label("Save a backup", systemImage: "externaldrive").labelStyle(RowLabelStyle())
             }
             .accessibilityIdentifier("saveBackup")
             Button {
                 restoring = true
                 picking = true
             } label: {
-                Label("Restore a backup", systemImage: "arrow.counterclockwise")
+                Label("Restore a backup", systemImage: "arrow.counterclockwise").labelStyle(RowLabelStyle())
             }
             .accessibilityIdentifier("restoreBackup")
         } header: {

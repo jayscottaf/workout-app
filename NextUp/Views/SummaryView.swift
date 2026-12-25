@@ -127,6 +127,7 @@ struct SummaryView: View {
                     } label: {
                         Label("Keep going: add exercises or sets", systemImage: "plus")
                             .scaledFont(15, weight: .semibold)
+                            .padding(.horizontal, 12).padding(.vertical, 6)
                             .frame(maxWidth: .infinity, minHeight: 48)
                             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
                     }
@@ -463,6 +464,7 @@ struct SummaryView: View {
         } label: {
             Label("Share workout summary", systemImage: "bubble.left.and.text.bubble.right")
                 .scaledFont(15, weight: .semibold)
+                .padding(.horizontal, 12).padding(.vertical, 6)
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
         }
